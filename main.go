@@ -12,7 +12,7 @@ import (
 
 func main() {
 	// 读取运行配置，组装扫描 workflow 和 HTTP controller。
-	cfg := config.TestLoad()
+	cfg := config.Load()
 	scanner := workflow.NewScanner(cfg.WorkflowOptions())
 	controller := scancontroller.NewV1WithWorkflow(scanner)
 

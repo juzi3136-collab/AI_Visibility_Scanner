@@ -22,11 +22,9 @@ func (Planner) BuildPlan(_ model.ScanRequest) Plan {
 			model.StepDiscoverPages,
 			model.StepFetchPages,
 			model.StepExtractPages,
-			model.StepAnalyzeCrawlability,
 			model.StepAnalyzeReadability,
 			model.StepAnalyzeContentQuality,
 			model.StepOptionalLLMEvaluation,
-			model.StepScoring,
 			model.StepBuildReport,
 		},
 	}

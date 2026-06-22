@@ -15,8 +15,7 @@ var contentHubPaths = map[string][]string{
 	"case_studies": {"/case-studies", "/customers", "/cases"},
 }
 
-func AnalyzeContentHub(extracts []model.PageExtract, discoveredURLs []string) model.DiagnosticResult {
-	// 提取博客、文档、FAQ、资源中心等内容入口信号，判断和建议交给 LLM。
+func AnalyzeContentHub(extracts []model.PageExtract, discoveredURLs []string) model.ReportItem {
 	detected := map[string][]string{}
 	for _, rawURL := range discoveredURLs {
 		lower := strings.ToLower(rawURL)
@@ -30,16 +29,24 @@ func AnalyzeContentHub(extracts []model.PageExtract, discoveredURLs []string) mo
 		}
 	}
 
-	return model.DiagnosticResult{
-		ID:       "content_hub_detection",
-		Category: model.CategoryContentQualityAndEntity,
-		Title:    "语料中心监测",
-		Status:   model.DiagnosticSkipped,
-		Severity: "info",
-		Data: map[string]any{
-			"content_hub_detected": len(detected) > 0,
-			"detected_sections":    detected,
-			"pages_scanned":        len(extracts),
-		},
+	score := 35
+	result := "未检测到博客、文档、资源、帮助中心等语料中心入口。"
+	recommendation := "建设 /blog、/resources、/docs、/help 等内容模块，沉淀可被 AI 引用的主题内容。"
+	if len(detected) >= 2 {
+		score = 88
+		result = "检测到多个语料中心或内容模块入口。"
+		recommendation = "保持内容中心持续更新，并加强主题聚合与内链。"
+	} else if len(detected) == 1 {
+		score = 68
+		result = "检测到单一内容模块入口，但内容中心覆盖仍偏窄。"
+		recommendation = "扩展更多内容栏目，例如资源、帮助中心、案例或文档。"
+	}
+
+	return model.ReportItem{
+		ID:             "content_hub_detection",
+		Name:           "语料中心监测",
+		Score:          score,
+		Result:         result,
+		Recommendation: recommendation,
 	}
 }

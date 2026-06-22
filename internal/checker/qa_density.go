@@ -6,8 +6,7 @@ import (
 	"AI_Visibility_Scanner/internal/model"
 )
 
-func AnalyzeQADensity(extracts []model.PageExtract) model.DiagnosticResult {
-	// 统计问答式表达密度，判断和建议交给 LLM。
+func AnalyzeQADensity(extracts []model.PageExtract) model.ReportItem {
 	questionSignals := 0
 	faqPageDetected := false
 	faqSchemaDetected := false
@@ -30,17 +29,24 @@ func AnalyzeQADensity(extracts []model.PageExtract) model.DiagnosticResult {
 		questionSignals += strings.Count(text, "答：")
 	}
 
-	return model.DiagnosticResult{
-		ID:       "qa_format_density",
-		Category: model.CategoryContentQualityAndEntity,
-		Title:    "QA 格式密度",
-		Status:   model.DiagnosticSkipped,
-		Severity: "info",
-		Data: map[string]any{
-			"pages_scanned":       len(extracts),
-			"faq_page_detected":   faqPageDetected,
-			"faq_schema_detected": faqSchemaDetected,
-			"question_signals":    questionSignals,
-		},
+	score := 30
+	result := "未检测到明显 FAQ 或问答格式信号。"
+	recommendation := "为核心产品、服务或帮助页面补充 FAQ 区块，并使用 FAQPage Schema。"
+	if faqSchemaDetected || questionSignals >= 8 {
+		score = 88
+		result = "检测到较明确的 FAQ Schema 或问答格式内容。"
+		recommendation = "保持问答内容和 FAQPage Schema 一致，覆盖用户常见搜索问题。"
+	} else if faqPageDetected || questionSignals >= 3 {
+		score = 65
+		result = "检测到部分 FAQ/问答信号，但密度偏低或结构化不足。"
+		recommendation = "增加问答条目数量，并用清晰的问/答结构组织内容。"
+	}
+
+	return model.ReportItem{
+		ID:             "qa_format_density",
+		Name:           "QA 格式密度",
+		Score:          score,
+		Result:         result,
+		Recommendation: recommendation,
 	}
 }

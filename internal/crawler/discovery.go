@@ -60,15 +60,15 @@ func DiscoverPages(site *url.URL, sitemapURLs []string, homepageHTML string, max
 
 	add(site.String())
 	for _, item := range sitemapURLs {
-		add(item)
+		add(item) // sitemap 通常是最稳定的页面来源。
 	}
 	for _, match := range hrefPattern.FindAllStringSubmatch(homepageHTML, -1) {
 		if len(match) > 1 {
-			add(match[1])
+			add(match[1]) // 首页链接补充导航入口。
 		}
 	}
 	for _, path := range commonPaths {
-		add(path)
+		add(path) // 常见路径兜底，避免 sitemap 缺失时只扫首页。
 	}
 
 	return urls

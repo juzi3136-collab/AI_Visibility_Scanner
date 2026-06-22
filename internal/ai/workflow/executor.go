@@ -1,15 +1,14 @@
 package workflow
 
 import (
+	"AI_Visibility_Scanner/internal/checker"
 	"context"
 	"net/url"
 	"time"
 
-	"AI_Visibility_Scanner/internal/checker"
 	"AI_Visibility_Scanner/internal/crawler"
 	"AI_Visibility_Scanner/internal/evaluator"
 	"AI_Visibility_Scanner/internal/model"
-	"AI_Visibility_Scanner/internal/report"
 )
 
 type Executor struct {
@@ -18,6 +17,7 @@ type Executor struct {
 	LLMBaseURL string           // LLM 基础地址
 	LLMEnabled bool             // 是否启用 LLM
 	LLMModel   string           // LLM 模型名
+	LLMTimeout time.Duration    // LLM 请求超时时间
 }
 
 func NewExecutor() Executor {
@@ -27,10 +27,11 @@ func NewExecutor() Executor {
 func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext, plan Plan) error {
 	// scanCtx 是整条流水线共享的上下文，步骤之间通过它传递结果。
 	var site *url.URL
-	completedSteps := make([]string, 0, len(plan.Steps))
+	completedSteps := make([]string, 0, len(plan.Steps)) // 报告里展示实际跑过哪些步骤。
+	scanCtx.EnsureReport().UpdateScanInfo(scanCtx, completedSteps)
 
 	for _, step := range plan.Steps {
-		scanCtx.CurrentStep = step
+		scanCtx.CurrentStep = step // 每轮推进前记录当前步骤，方便失败定位。
 		switch step {
 		case model.StepValidateURL:
 			// 标准化 URL
@@ -38,17 +39,18 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext, plan 
 			if err != nil {
 				return e.fail(scanCtx, step, err)
 			}
-			//防止ssrf
+			// 防止 SSRF：所有外部请求先校验公网地址。
 			if err := e.Fetcher.Guard.Validate(ctx, parsed); err != nil {
 				return e.fail(scanCtx, step, err)
 			}
-			site = parsed
-			scanCtx.NormalizedURL = parsed.String()
-			scanCtx.Domain = parsed.Hostname()
+			site = parsed                           // 后续 robots/sitemap/page 都基于规范化 URL。
+			scanCtx.NormalizedURL = parsed.String() // 报告展示用。
+			scanCtx.Domain = parsed.Hostname()      // 搜索收录和 LLM prompt 会用域名。
 
 		case model.StepFetchRobots:
-			// 抓取 robots.txt，判断 crawler 访问策略。
+			// 抓取 robots.txt，并写入 AI crawler 协议诊断报告。
 			scanCtx.Robots = crawler.FetchRobots(ctx, e.Fetcher, site)
+			scanCtx.EnsureReport().UpsertStage(checker.AnalyzeAICrawlerProtocol(scanCtx.Robots))
 
 		case model.StepFetchSitemap:
 			// 抓取 sitemap，用于发现更多页面。
@@ -71,58 +73,59 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext, plan 
 		case model.StepExtractPages:
 			// 从 HTML 中抽取标题、正文、结构化数据等。
 			scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
-
-		case model.StepAnalyzeCrawlability:
-			// 可抓取性：robots、搜索收录、渲染方式。
 			llmClient, llmConfigured := e.newLLMClient()
-			scanCtx.Diagnostics = append(scanCtx.Diagnostics,
-				checker.AnalyzeAICrawlerProtocol(scanCtx.Robots),
+			scanCtx.WebSearchEnabled = llmConfigured
+			scanCtx.EnsureReport().UpsertStage(checker.CrawlabilityReport(
 				checker.AnalyzeSearchIndex(ctx, checker.SearchIndexInput{
 					Domain:              scanCtx.Domain,
 					WebSearch:           llmClient,
 					WebSearchConfigured: llmConfigured,
 				}),
 				checker.AnalyzeRendering(scanCtx.PageExtracts),
-			)
+			))
 
 		case model.StepAnalyzeReadability:
 			// AI 可读性：Schema、语义 HTML、TDK。
-			scanCtx.Diagnostics = append(scanCtx.Diagnostics,
+			tdkDiagnostic := checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
+			diagnostics := []model.ReportItem{
 				checker.AnalyzeSchemaOrg(scanCtx.PageExtracts),
 				checker.AnalyzeSemanticHTML(scanCtx.PageExtracts),
-				checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName),
-			)
+				model.ReportItemFromDiagnostic(tdkDiagnostic),
+			}
+			scanCtx.EnsureReport().UpsertStage(model.ReportStageItems{
+				Name:        "AI 可读性与结构",
+				Diagnostics: diagnostics,
+			})
 
 		case model.StepAnalyzeContentQuality:
 			// 内容质量：QA 密度、品牌产品共现、内容中心。
-			scanCtx.Diagnostics = append(scanCtx.Diagnostics,
+			cooccurrenceDiagnostic := checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
+			diagnostics := []model.ReportItem{
 				checker.AnalyzeQADensity(scanCtx.PageExtracts),
-				checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName),
+				model.ReportItemFromDiagnostic(cooccurrenceDiagnostic),
 				checker.AnalyzeContentHub(scanCtx.PageExtracts, scanCtx.DiscoveredURLs),
-			)
+			}
+			scanCtx.EnsureReport().UpsertStage(model.ReportStageItems{
+				Name:        "内容质量与实体相关性",
+				Diagnostics: diagnostics,
+			})
 
 		case model.StepOptionalLLMEvaluation:
-			// 把全部诊断和结构化页面结果注入 prompt，由 LLM 生成综合审计 JSON。
-			scanCtx.LLMEnabled = e.LLMEnabled
-			e.evaluateVisibilityWithLLM(ctx, scanCtx)
-
-		case model.StepScoring:
-			// 优先使用 LLM 基于结构化诊断结果给出的维度评分；没有 LLM 时维度保持 pending。
-			scanCtx.WebSearchEnabled = e.llmConfigured()
-			if scores, ok := evaluator.DimensionScoresFromLLM(scanCtx.Diagnostics); ok {
-				scanCtx.DimensionScores = scores
-			} else {
-				scanCtx.DimensionScores = evaluator.PendingDimensionScores()
+			// 只把 TDK 和品牌/产品共现这类语义判断交给 LLM。
+			scanCtx.LLMEnabled = e.llmConfigured()
+			updated, err := e.evaluateSemanticDiagnosticsWithLLM(ctx, scanCtx)
+			if err != nil {
+				return e.fail(scanCtx, step, err)
 			}
+			scanCtx.EnsureReport().RefreshDiagnostics(updated)
 
 		case model.StepBuildReport:
-			// 汇总上下文，生成最终报告。
+			// 前面各诊断阶段已经写入报告，这里只补齐完成状态和时间。
 			scanCtx.Status = model.ScanStatusCompleted
 			scanCtx.CompletedAt = time.Now()
-			built := report.Build(scanCtx, completedSteps)
-			scanCtx.Report = &built
 		}
 		completedSteps = append(completedSteps, string(step))
+		scanCtx.EnsureReport().UpdateScanInfo(scanCtx, completedSteps)
 	}
 
 	scanCtx.CurrentStep = model.StepCompleted
@@ -138,7 +141,7 @@ func (e Executor) fetchPages(ctx context.Context, urls []string) []model.Fetched
 			pages = append(pages, model.FetchedPage{URL: raw, Error: err.Error(), FetchedAt: time.Now()})
 			continue
 		}
-		page := e.Fetcher.Fetch(ctx, parsed)
+		page := e.Fetcher.Fetch(ctx, parsed) // Fetch 内部仍会做 SSRF 校验。
 		if page.StatusCode >= 200 && page.StatusCode < 400 && page.Body != "" {
 			pages = append(pages, page)
 		}
@@ -158,65 +161,41 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 	return extracts
 }
 
-func (e Executor) evaluateVisibilityWithLLM(ctx context.Context, scanCtx *model.ScanContext) {
-	// LLM 未配置时保留 skipped 诊断，不影响结构化扫描结果。
+func (e Executor) evaluateSemanticDiagnosticsWithLLM(ctx context.Context, scanCtx *model.ScanContext) ([]model.DiagnosticResult, error) {
+	// TDK 和共现率是语义判断项，必须等 LLM 返回后再继续生成报告。
+	baseDiagnostics := []model.DiagnosticResult{
+		checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName),
+		checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName),
+	}
 	if !e.llmConfigured() {
-		scanCtx.Diagnostics = append(scanCtx.Diagnostics, model.DiagnosticResult{
-			ID:       "llm_ai_visibility_audit",
-			Category: model.CategoryLLMVisibilityAudit,
-			Title:    "LLM 综合可见性审计",
-			Status:   model.DiagnosticSkipped,
-			Severity: "info",
-			Data: map[string]any{
-				"enabled": false,
-				"reason":  "llm_config_incomplete",
-			},
-		})
-		return
+		return baseDiagnostics, nil
 	}
 
 	client, _ := e.newLLMClient()
-	// 将全部扫描上下文和结构化诊断结果转换为 structured_results 并发给 LLM。
-	diagnostic, err := evaluator.AnalyzeVisibilityWithLLM(ctx, evaluator.LLMVisibilityAuditInput{
-		Domain:         scanCtx.Domain,
-		CompanyName:    scanCtx.Input.CompanyName,
-		Robots:         scanCtx.Robots,
-		Sitemap:        scanCtx.Sitemap,
-		DiscoveredURLs: scanCtx.DiscoveredURLs,
-		FetchedPages:   scanCtx.FetchedPages,
-		PageExtracts:   scanCtx.PageExtracts,
-		Diagnostics:    scanCtx.Diagnostics,
-		LLM:            client,
-		LLMModel:       e.LLMModel,
+	diagnostics, err := evaluator.AnalyzeSemanticDiagnosticsWithLLM(ctx, evaluator.SemanticDiagnosticsInput{
+		Domain:       scanCtx.Domain,
+		CompanyName:  scanCtx.Input.CompanyName,
+		Diagnostics:  baseDiagnostics,
+		PageExtracts: scanCtx.PageExtracts,
+		LLM:          client,
+		LLMModel:     e.LLMModel,
 	})
 	if err != nil {
-		scanCtx.Diagnostics = append(scanCtx.Diagnostics, model.DiagnosticResult{
-			ID:       "llm_ai_visibility_audit",
-			Category: model.CategoryLLMVisibilityAudit,
-			Title:    "LLM 综合可见性审计",
-			Status:   model.DiagnosticSkipped,
-			Severity: "info",
-			Data: map[string]any{
-				"enabled": true,
-				"model":   e.LLMModel,
-				"error":   err.Error(),
-			},
-		})
-		scanCtx.Errors = append(scanCtx.Errors, model.ScanError{Step: model.StepOptionalLLMEvaluation, Message: err.Error(), Fatal: false})
-		return
+		return nil, err
 	}
-
-	scanCtx.Diagnostics = append(scanCtx.Diagnostics, diagnostic)
+	return diagnostics, nil
 }
 
 func (e Executor) newLLMClient() (evaluator.Client, bool) {
 	if !e.llmConfigured() {
 		return evaluator.Client{}, false
 	}
+	// evaluator.Client 同时支持普通 JSON 生成和 Kimi web-search。
 	return evaluator.NewClient(evaluator.ClientOptions{
 		APIKey:  e.LLMAPIKey,
 		BaseURL: e.LLMBaseURL,
 		Model:   e.LLMModel,
+		Timeout: e.LLMTimeout,
 	}), true
 }
 
@@ -235,6 +214,7 @@ func (Executor) failMessage(scanCtx *model.ScanContext, step model.ScanStep, mes
 	scanCtx.CurrentStep = model.StepFailed
 	scanCtx.CompletedAt = time.Now()
 	scanCtx.Errors = append(scanCtx.Errors, model.ScanError{Step: step, Message: message, Fatal: true})
+	scanCtx.EnsureReport().UpdateScanInfo(scanCtx, nil)
 	return &ExecutionError{Step: step, Message: message}
 }
 

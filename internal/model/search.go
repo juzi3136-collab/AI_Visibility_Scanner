@@ -3,6 +3,7 @@ package model
 type SearchIndexResult struct {
 	Provider              string              `json:"provider"`                   // 收录校验来源
 	Query                 string              `json:"query"`                      // 实际查询语句
+	WebSearchConfigured   bool                `json:"web_search_configured"`      // 是否配置 Kimi web-search
 	WebSearchTriggered    bool                `json:"web_search_triggered"`       // 是否触发 Kimi web-search
 	Indexed               bool                `json:"indexed"`                    // 是否观察到收录结果
 	EstimatedIndexedPages int                 `json:"estimated_indexed_pages"`    // 估算收录量

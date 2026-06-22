@@ -55,6 +55,8 @@ type PageExtract struct {
 	SemanticTagCounts map[string]int    `json:"semantic_tag_counts,omitempty"` // 语义标签计数
 	JSONLDBlocks      []string          `json:"-"`                             // JSON-LD 原文
 	SchemaTypes       []string          `json:"schema_types,omitempty"`        // Schema 类型
+	MicrodataTypes    []string          `json:"microdata_types,omitempty"`     // Microdata 类型
+	RDFaTypes         []string          `json:"rdfa_types,omitempty"`          // RDFa 类型
 	Links             []string          `json:"links,omitempty"`               // 页面链接
 	OpenGraphTags     map[string]string `json:"open_graph_tags,omitempty"`     // OpenGraph 标签
 }

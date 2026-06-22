@@ -38,7 +38,7 @@ func (c *ControllerV1) handleScan(ctx *gin.Context) {
 func writeOK(c *gin.Context, data any) {
 	// 统一成功响应格式。
 	c.JSON(http.StatusOK, gin.H{
-		"message": "OK",
+		"message": "200",
 		"data":    data,
 	})
 }

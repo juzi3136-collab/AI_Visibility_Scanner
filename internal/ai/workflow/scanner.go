@@ -9,10 +9,11 @@ import (
 )
 
 type Options struct {
-	LLMAPIKey  string // LLM API 密钥
-	LLMBaseURL string // LLM 基础地址
-	LLMEnabled bool   // 是否启用 LLM 审计和联网搜索
-	LLMModel   string // LLM 模型名
+	LLMAPIKey  string        // LLM API 密钥
+	LLMBaseURL string        // LLM 基础地址
+	LLMEnabled bool          // 是否启用 Kimi web-search 和语义判断
+	LLMModel   string        // LLM 模型名
+	LLMTimeout time.Duration // LLM 请求超时时间
 }
 
 type Scanner struct {
@@ -24,10 +25,11 @@ type Scanner struct {
 func NewScanner(options Options) Scanner {
 	// 将外部配置注入执行器。
 	executor := NewExecutor()
-	executor.LLMAPIKey = options.LLMAPIKey
-	executor.LLMBaseURL = options.LLMBaseURL
-	executor.LLMEnabled = options.LLMEnabled
-	executor.LLMModel = options.LLMModel
+	executor.LLMAPIKey = options.LLMAPIKey   // KimiAPI key。
+	executor.LLMBaseURL = options.LLMBaseURL // OpenAI-compatible endpoint。
+	executor.LLMEnabled = options.LLMEnabled // 控制 Kimi web-search 和语义判断。
+	executor.LLMModel = options.LLMModel     // Kimi 模型。
+	executor.LLMTimeout = options.LLMTimeout // Kimi 调用可能较慢。
 
 	return Scanner{
 		Planner:  NewPlanner(),
@@ -43,12 +45,11 @@ func (s Scanner) Scan(ctx context.Context, request model.ScanRequest) (*model.Re
 	}
 
 	scanCtx := &model.ScanContext{
-		ScanID:          newScanID(),
-		Input:           request,
-		Status:          model.ScanStatusRunning, //扫描状态
-		CurrentStep:     model.StepCreated,       //扫描步骤
-		StartedAt:       time.Now(),
-		DimensionScores: map[string]model.DimensionScore{},
+		ScanID:      newScanID(),             // 用于串起本次扫描的所有结果。
+		Input:       request,                 // 保留原始请求，后续报告会用到。
+		Status:      model.ScanStatusRunning, // 扫描状态。
+		CurrentStep: model.StepCreated,       // 当前步骤。
+		StartedAt:   time.Now(),              // 用于计算扫描耗时。
 	}
 
 	// Planner 决定步骤，Executor 负责按步骤推进上下文。

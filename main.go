@@ -19,9 +19,9 @@ func main() {
 	// Gin 只负责 HTTP 编排，实际扫描逻辑在 internal/workflow。
 	router := gin.New()
 	router.Use(
-		middleware.CORSMiddleware(),
-		gin.Logger(),
-		gin.Recovery(),
+		middleware.CORSMiddleware(), // 允许前端跨域调用 API。
+		gin.Logger(),                // 输出基础访问日志。
+		gin.Recovery(),              // 避免 panic 直接打崩服务。
 	)
 	scancontroller.RegisterRoutes(router, controller)
 	log.Printf("AI Visibility Scanner 服务启动成功，监听地址：8080")

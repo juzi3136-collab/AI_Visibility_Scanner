@@ -7,15 +7,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type ClientOptions struct {
-	APIKey     string       // LLM API 密钥
-	BaseURL    string       // LLM 基础地址
-	Model      string       // 模型名
-	HTTPClient *http.Client // 测试时可注入 client
+	APIKey     string        // LLM API 密钥
+	BaseURL    string        // LLM 基础地址
+	Model      string        // 模型名
+	Timeout    time.Duration // 请求超时时间
+	HTTPClient *http.Client  // 测试时可注入 client
 }
 
 type Client struct {
@@ -25,13 +28,17 @@ type Client struct {
 	httpClient *http.Client
 }
 
+const kimiTemperature = 1.0
+
+var allowedTemperaturePattern = regexp.MustCompile(`only\s+([0-9]+(?:\.[0-9]+)?)\s+is allowed`)
+
 type chatCompletionRequest struct {
 	Model          string         `json:"model"`
 	Messages       []chatMessage  `json:"messages"`
 	Temperature    float64        `json:"temperature"`
 	ResponseFormat responseFormat `json:"response_format"`
-	Tools          []chatTool     `json:"tools,omitempty"`
-	Thinking       map[string]any `json:"thinking,omitempty"`
+	Tools          []chatTool     `json:"tools,omitempty"`    // Kimi 内置工具声明。
+	Thinking       map[string]any `json:"thinking,omitempty"` // web-search 要求关闭 thinking。
 }
 
 type chatMessage struct {
@@ -82,7 +89,11 @@ func NewClient(options ClientOptions) Client {
 	// 创建 OpenAI-compatible chat completions client。
 	httpClient := options.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		timeout := options.Timeout
+		if timeout <= 0 {
+			timeout = 340 * time.Second
+		}
+		httpClient = &http.Client{Timeout: timeout}
 	}
 	return Client{
 		apiKey:     strings.TrimSpace(options.APIKey),
@@ -110,14 +121,14 @@ func (c Client) CompleteWebSearchJSON(ctx context.Context, systemPrompt string, 
 	tools := []chatTool{
 		{
 			Type:     "builtin_function",
-			Function: toolFunction{Name: "$web_search"},
+			Function: toolFunction{Name: "$web_search"}, // Kimi 官方内置联网搜索。
 		},
 	}
 
 	response, err := c.chat(ctx, chatCompletionRequest{
 		Model:          c.model,
 		Messages:       messages,
-		Temperature:    0.1,
+		Temperature:    kimiTemperature,
 		ResponseFormat: responseFormat{Type: "json_object"},
 		Tools:          tools,
 		Thinking:       map[string]any{"type": "disabled"},
@@ -132,6 +143,7 @@ func (c Client) CompleteWebSearchJSON(ctx context.Context, systemPrompt string, 
 
 	choice := response.Choices[0]
 	if len(choice.Message.ToolCalls) == 0 {
+		// 模型可能直接返回 JSON，说明它没有触发联网搜索工具。
 		content := strings.TrimSpace(choice.Message.Content)
 		if content == "" {
 			return "", false, fmt.Errorf("LLM API 返回内容为空")
@@ -139,7 +151,7 @@ func (c Client) CompleteWebSearchJSON(ctx context.Context, systemPrompt string, 
 		return content, false, nil
 	}
 
-	messages = append(messages, choice.Message)
+	messages = append(messages, choice.Message) // 第二轮请求必须带回 assistant 的 tool_calls。
 	for _, call := range choice.Message.ToolCalls {
 		name := call.Function.Name
 		if name == "$web_search" {
@@ -167,6 +179,7 @@ func (c Client) CompleteWebSearchJSON(ctx context.Context, systemPrompt string, 
 }
 
 func normalizeWebSearchToolContent(arguments string) string {
+	// 文档要求回传 arguments；这里规整成 JSON 字符串，避免转义不一致。
 	var parsed any
 	if err := json.Unmarshal([]byte(arguments), &parsed); err == nil {
 		bytes, err := json.Marshal(parsed)
@@ -192,12 +205,12 @@ func (c Client) completeJSONWithMessages(ctx context.Context, messages []chatMes
 	payload := chatCompletionRequest{
 		Model:          c.model,
 		Messages:       messages,
-		Temperature:    0.1,
+		Temperature:    kimiTemperature,
 		ResponseFormat: responseFormat{Type: "json_object"},
 		Tools:          tools,
 	}
 	if len(tools) > 0 {
-		payload.Thinking = map[string]any{"type": "disabled"}
+		payload.Thinking = map[string]any{"type": "disabled"} // Kimi web-search 需要禁用思考。
 	}
 
 	response, err := c.chat(ctx, payload)
@@ -220,35 +233,62 @@ func (c Client) completeJSONWithMessages(ctx context.Context, messages []chatMes
 func (c Client) chat(ctx context.Context, payload chatCompletionRequest) (chatCompletionResponse, error) {
 	var decoded chatCompletionResponse
 
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return decoded, err
+	for attempt := 0; attempt < 2; attempt++ {
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return decoded, err
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			return decoded, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.apiKey) // Kimi/Moonshot 兼容 Bearer 鉴权。
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return decoded, err
+		}
+
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		closeErr := resp.Body.Close()
+		if readErr != nil {
+			return decoded, readErr
+		}
+		if closeErr != nil {
+			return decoded, closeErr
+		}
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			message := strings.TrimSpace(string(respBody))
+			if attempt == 0 {
+				if allowedTemperature, ok := allowedTemperatureFromError(message); ok {
+					payload.Temperature = allowedTemperature
+					continue
+				}
+			}
+			return decoded, fmt.Errorf("LLM API 返回异常状态码 %d：%s", resp.StatusCode, message)
+		}
+
+		if err := json.Unmarshal(respBody, &decoded); err != nil {
+			return decoded, err
+		}
+		return decoded, nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return decoded, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	return decoded, fmt.Errorf("LLM API 请求重试后仍失败")
+}
 
-	resp, err := c.httpClient.Do(req)
+func allowedTemperatureFromError(message string) (float64, bool) {
+	match := allowedTemperaturePattern.FindStringSubmatch(message)
+	if len(match) < 2 {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(match[1], 64)
 	if err != nil {
-		return decoded, err
+		return 0, false
 	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return decoded, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return decoded, fmt.Errorf("LLM API 返回异常状态码 %d：%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-
-	if err := json.Unmarshal(respBody, &decoded); err != nil {
-		return decoded, err
-	}
-	return decoded, nil
+	return value, true
 }

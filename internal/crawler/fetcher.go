@@ -11,7 +11,7 @@ import (
 	"AI_Visibility_Scanner/internal/model"
 )
 
-const defaultMaxBodyBytes int64 = 5 * 1024 * 1024
+const defaultMaxBodyBytes int64 = 10 * 1024 * 1024
 
 type Fetcher struct {
 	Client       *http.Client // HTTP client
@@ -21,7 +21,6 @@ type Fetcher struct {
 }
 
 func NewFetcher() *Fetcher {
-	// 限制重定向次数，并在重定向时继续做 SSRF 校验。
 	guard := NewSSRFGuard()
 	f := &Fetcher{
 		Guard:        guard,
@@ -29,7 +28,7 @@ func NewFetcher() *Fetcher {
 		MaxBodyBytes: defaultMaxBodyBytes,
 	}
 	f.Client = &http.Client{
-		Timeout: 20 * time.Second,
+		Timeout: 60 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("重定向超过 5 次，已停止请求")
@@ -76,11 +75,11 @@ func (f *Fetcher) Fetch(ctx context.Context, target *url.URL) model.FetchedPage 
 		}
 	}
 
-	limit := f.MaxBodyBytes
+	limit := f.MaxBodyBytes // 限制页面大小，防止大响应拖垮扫描。
 	if limit <= 0 {
 		limit = defaultMaxBodyBytes
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1)) // 多读 1 字节用于判断是否超限。
 	if err != nil {
 		result.Error = err.Error()
 		return result

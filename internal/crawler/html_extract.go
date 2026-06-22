@@ -19,12 +19,14 @@ var (
 	styleBlockPattern  = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
 	tagPattern         = regexp.MustCompile(`(?is)<[^>]+>`)
 	jsonLDPattern      = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
+	itemTypePattern    = regexp.MustCompile(`(?is)itemtype\s*=\s*["']([^"']+)["']`)
+	rdfaTypePattern    = regexp.MustCompile(`(?is)(?:typeof|vocab)\s*=\s*["']([^"']+)["']`)
 )
 
 func ExtractPage(page model.FetchedPage) model.PageExtract {
-	// 从 HTML 中抽取后续 analyzer 需要的页面信号。
+	// 从 HTML 中抽取后续 checker 需要的页面信号。
 	body := page.Body
-	plainText := visibleText(body)
+	plainText := visibleText(body) // CSR/SSR、QA 密度、共现率都会复用正文。
 	return model.PageExtract{
 		URL:               page.URL,
 		FinalURL:          page.FinalURL,
@@ -42,6 +44,8 @@ func ExtractPage(page model.FetchedPage) model.PageExtract {
 		SemanticTagCounts: semanticTagCounts(body),
 		JSONLDBlocks:      jsonLDBlocks(body),
 		SchemaTypes:       schemaTypes(body),
+		MicrodataTypes:    microdataTypes(body),
+		RDFaTypes:         rdfaTypes(body),
 		Links:             extractLinks(body),
 		OpenGraphTags:     openGraphTags(body),
 	}
@@ -188,6 +192,32 @@ func schemaTypes(body string) []string {
 					values = append(values, candidate)
 				}
 			}
+		}
+	}
+	return values
+}
+
+func microdataTypes(body string) []string {
+	// 提取 Microdata itemtype。
+	return uniqueMatches(itemTypePattern, body)
+}
+
+func rdfaTypes(body string) []string {
+	// 提取 RDFa typeof/vocab。
+	return uniqueMatches(rdfaTypePattern, body)
+}
+
+func uniqueMatches(pattern *regexp.Regexp, body string) []string {
+	seen := map[string]bool{}
+	var values []string
+	for _, match := range pattern.FindAllStringSubmatch(body, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		value := strings.TrimSpace(match[1])
+		if value != "" && !seen[value] {
+			seen[value] = true
+			values = append(values, value)
 		}
 	}
 	return values

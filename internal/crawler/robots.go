@@ -62,8 +62,8 @@ func FetchRobots(ctx context.Context, fetcher *Fetcher, site *url.URL) model.Rob
 	for _, agent := range AIAgentNames {
 		result.AIAgents[agent] = model.RobotAgentStatus{
 			Agent:  agent,
-			Status: "unknown",
-			Reason: "robots.txt 不可用",
+			Status: "allowed",
+			Reason: "robots.txt 不可用，默认允许读取公开页面",
 		}
 	}
 	return result

@@ -14,92 +14,53 @@ type WebSearchJSONCompleter interface {
 }
 
 type SearchIndexInput struct {
-	Domain              string                 // 待查询域名
-	WebSearch           WebSearchJSONCompleter // Kimi web-search 调用器
-	WebSearchConfigured bool                   // 是否配置 Kimi web-search 能力
+	Domain              string
+	WebSearch           WebSearchJSONCompleter
+	WebSearchConfigured bool
 }
 
-func AnalyzeSearchIndex(ctx context.Context, input SearchIndexInput) model.DiagnosticResult {
-	// 用 Kimi 内置 web-search 执行 site:domain 查询，提取传统搜索引擎可见收录信号。
+func AnalyzeSearchIndex(ctx context.Context, input SearchIndexInput) model.ReportItem {
 	domain := strings.TrimSpace(input.Domain)
 	query := "site:" + domain
-	provider := "kimi_web_search"
 
 	if domain == "" {
-		return model.DiagnosticResult{
-			ID:       "search_engine_indexing",
-			Category: model.CategoryCrawlabilityAndAIProtocols,
-			Title:    "传统搜索引擎收录校验",
-			Status:   model.DiagnosticSkipped,
-			Severity: "info",
-			Data: map[string]any{
-				"enabled":  false,
-				"provider": provider,
-				"query":    query,
-				"reason":   "empty_domain",
-			},
-		}
+		return searchIndexReport(0, "域名为空，无法执行传统搜索引擎收录校验。", "请先提供可解析的官网域名。")
 	}
 
 	if input.WebSearch == nil || !input.WebSearchConfigured {
-		return model.DiagnosticResult{
-			ID:       "search_engine_indexing",
-			Category: model.CategoryCrawlabilityAndAIProtocols,
-			Title:    "传统搜索引擎收录校验",
-			Status:   model.DiagnosticSkipped,
-			Severity: "info",
-			Data: map[string]any{
-				"enabled":  false,
-				"provider": provider,
-				"query":    query,
-				"reason":   "kimi_web_search_not_configured",
-			},
-		}
+		return searchIndexReport(0, "未配置 Kimi web-search，跳过传统搜索引擎收录校验。", "配置 Kimi web-search 后可自动查询 site:domain 收录信号。")
 	}
 
 	result, rawResponse, triggered, err := queryKimiWebSearch(ctx, input.WebSearch, domain, query)
 	if err != nil {
-		return model.DiagnosticResult{
-			ID:       "search_engine_indexing",
-			Category: model.CategoryCrawlabilityAndAIProtocols,
-			Title:    "传统搜索引擎收录校验",
-			Status:   model.DiagnosticSkipped,
-			Severity: "info",
-			Data: map[string]any{
-				"enabled":  true,
-				"provider": provider,
-				"query":    query,
-				"method":   "$web_search",
-				"error":    err.Error(),
-			},
+		return searchIndexReport(50, "传统搜索引擎收录校验失败："+err.Error(), "检查 Kimi web-search 配置和网络状态后重新扫描。")
+	}
+	_ = rawResponse
+
+	score := 60
+	summary := strings.TrimSpace(result.Summary)
+	if result.Indexed {
+		score = 90
+		if result.EstimatedIndexedPages < 3 {
+			score = 75
 		}
+		if summary == "" {
+			summary = "已观察到该域名的传统搜索引擎收录信号。"
+		}
+	} else if triggered {
+		score = 25
+		if summary == "" {
+			summary = "未观察到该域名的传统搜索引擎收录信号。"
+		}
+	} else if summary == "" {
+		summary = "已执行收录校验，但未获得明确收录结论。"
 	}
 
-	return model.DiagnosticResult{
-		ID:       "search_engine_indexing",
-		Category: model.CategoryCrawlabilityAndAIProtocols,
-		Title:    "传统搜索引擎收录校验",
-		Status:   model.DiagnosticSkipped,
-		Severity: "info",
-		Data: map[string]any{
-			"enabled":                  true,
-			"provider":                 result.Provider,
-			"query":                    result.Query,
-			"method":                   "$web_search",
-			"web_search_triggered":     triggered,
-			"indexed":                  result.Indexed,
-			"estimated_indexed_pages":  result.EstimatedIndexedPages,
-			"count_confidence":         result.CountConfidence,
-			"search_result_count_seen": result.SearchResultCountSeen,
-			"sample_results":           result.SampleResults,
-			"summary":                  result.Summary,
-			"raw_response":             rawResponse,
-		},
-	}
+	return searchIndexReport(score, summary, "若未观察到收录，应检查 robots、sitemap、页面可访问性和传统搜索引擎提交状态。")
 }
 
 func queryKimiWebSearch(ctx context.Context, webSearch WebSearchJSONCompleter, domain string, query string) (model.SearchIndexResult, string, bool, error) {
-	systemPrompt := `你是一个传统搜索引擎收录校验助手。你必须使用可用的联网搜索能力查询用户给出的 site:domain 语句，然后只基于联网搜索结果返回严格 JSON。不要输出 Markdown，不要输出解释性前后缀。`
+	systemPrompt := `你是一个传统搜索引擎收录校验助手。你必须使用可用的 Kimi 内置联网搜索能力查询用户给出的 site:domain 语句，然后只基于联网搜索结果返回严格 JSON。不要输出 Markdown，不要输出解释性前后缀。`
 
 	userPrompt := fmt.Sprintf(`请使用联网搜索查询：%s
 
@@ -136,6 +97,7 @@ func queryKimiWebSearch(ctx context.Context, webSearch WebSearchJSONCompleter, d
 
 	result.Provider = "kimi_web_search"
 	result.Query = query
+	result.WebSearchConfigured = true
 	result.WebSearchTriggered = triggered
 	result.RawResponse = rawResponse
 	if result.CountConfidence == "" {
@@ -157,4 +119,14 @@ func queryKimiWebSearch(ctx context.Context, webSearch WebSearchJSONCompleter, d
 		result.SampleResults = result.SampleResults[:5]
 	}
 	return result, rawResponse, triggered, nil
+}
+
+func searchIndexReport(score int, result string, recommendation string) model.ReportItem {
+	return model.ReportItem{
+		ID:             "search_engine_indexing",
+		Name:           "传统搜索引擎收录校验",
+		Score:          score,
+		Result:         result,
+		Recommendation: recommendation,
+	}
 }

@@ -16,8 +16,8 @@ type Config struct {
 
 func Load() Config {
 	// 从环境变量读取正式运行配置。
-	// llmAPIKey := os.Getenv("KIMI_API_KEY")
-	llmAPIKey := "sk-7NQ5YztIYsyENFqQCgT2KfcLPfpxC1QfUVrU8wcgWtG8qahz"
+	llmAPIKey := os.Getenv("KIMI_API_KEY")
+
 	return Config{
 		LLMAPIKey:  llmAPIKey,
 		LLMBaseURL: "https://api.moonshot.cn/v1",

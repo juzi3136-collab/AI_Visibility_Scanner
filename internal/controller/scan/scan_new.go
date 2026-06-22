@@ -5,7 +5,7 @@ import (
 )
 
 type ControllerV1 struct {
-	workflow workflow.Scanner // 注入的扫描 workflow
+	workflow workflow.Scanner
 }
 
 //func NewV1() scanapi.IScanV1 {

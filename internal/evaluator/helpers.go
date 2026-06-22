@@ -10,24 +10,6 @@ type JSONCompleter interface {
 	CompleteJSON(ctx context.Context, systemPrompt string, userPrompt string) (string, error)
 }
 
-func normalizeStatus(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "pass", "warning", "fail":
-		return strings.ToLower(strings.TrimSpace(value))
-	default:
-		return "warning"
-	}
-}
-
-func normalizeSeverity(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "low", "medium", "high":
-		return strings.ToLower(strings.TrimSpace(value))
-	default:
-		return "medium"
-	}
-}
-
 func clampScore(score int) int {
 	if score < 0 {
 		return 0

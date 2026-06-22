@@ -11,7 +11,7 @@ var productSignals = []string{
 	"智能", "平台", "软件", "服务", "解决方案", "产品", "自动化",
 }
 
-func AnalyzeBrandProductCooccurrence(extracts []model.PageExtract, companyName string) model.DiagnosticResult {
+func AnalyzeBrandProductCooccurrence(extracts []model.PageExtract, companyName string) model.ReportItem {
 	brandTerms := inferBrandTerms(extracts, companyName)
 	sameParagraph := 0
 	pagesWithBinding := 0
@@ -30,22 +30,33 @@ func AnalyzeBrandProductCooccurrence(extracts []model.PageExtract, companyName s
 		}
 	}
 
-	return model.DiagnosticResult{
+	score := 30
+	result := "未检测到明显的品牌词与产品/服务词同段落绑定。"
+	recommendation := "在核心页面中用同一段落说明品牌、产品、服务场景和目标用户，增强实体关联。"
+	if len(extracts) == 0 {
+		score = 0
+		result = "没有可用页面，无法判断品牌词与产品词共现率。"
+		recommendation = "确认首页和核心页面可访问后重新扫描。"
+	} else if len(brandTerms) == 0 {
+		score = 35
+		result = "未能从页面或输入中识别清晰品牌词，品牌与产品绑定难以判断。"
+		recommendation = "在首页标题、H1 和正文中明确出现品牌名，并与核心产品或服务同段描述。"
+	} else if pagesWithBinding >= 2 || sameParagraph >= 3 {
+		score = 85
+		result = "检测到较明确的品牌词与产品/服务词同段落共现。"
+		recommendation = "继续围绕核心产品、客户场景和差异化能力补充实体化表达。"
+	} else if pagesWithBinding >= 1 {
+		score = 65
+		result = "检测到部分品牌词与产品/服务词共现，但覆盖页面和密度偏低。"
+		recommendation = "在更多核心页面中增加品牌与产品、服务、解决方案的同段落表达。"
+	}
+
+	return model.ReportItem{
 		ID:             "brand_product_cooccurrence",
-		Category:       model.CategoryContentQualityAndEntity,
-		Title:          "品牌词与产品词共现率",
-		Status:         model.DiagnosticSkipped,
-		Severity:       "info",
-		Description:    "已统计初步共现信号，将由 LLM 抽取品牌词和产品词后判断语义绑定强度。",
-		Recommendation: "围绕品牌实体、产品实体和核心场景补充同段落表达。",
-		Data: map[string]any{
-			"pages_scanned":            len(extracts),
-			"brand_terms":              brandTerms,
-			"product_terms":            productSignals,
-			"same_paragraph_count":     sameParagraph,
-			"pages_with_clear_binding": pagesWithBinding,
-			"judgement_source":         "llm",
-		},
+		Name:           "品牌词与产品词共现率",
+		Score:          score,
+		Result:         result,
+		Recommendation: recommendation,
 	}
 }
 

@@ -2,7 +2,7 @@ package checker
 
 import "AI_Visibility_Scanner/internal/model"
 
-func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportStageItems {
+func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportItem {
 	var blocked []string
 	for agent, agentStatus := range robots.AIAgents {
 		if agentStatus.Status == "blocked" {
@@ -26,18 +26,11 @@ func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportStageItems 
 		recommendation = "保持 robots.txt 中 AI crawler 规则清晰，并同步声明 sitemap。"
 	}
 
-	return CrawlabilityReport(model.ReportItem{
+	return model.ReportItem{
 		ID:             "ai_crawler_protocol",
 		Name:           "AI 专属爬虫协议监测",
 		Score:          score,
 		Result:         result,
 		Recommendation: recommendation,
-	})
-}
-
-func CrawlabilityReport(items ...model.ReportItem) model.ReportStageItems {
-	return model.ReportStageItems{
-		Name:        "可抓取性与 AI 协议",
-		Diagnostics: items,
 	}
 }

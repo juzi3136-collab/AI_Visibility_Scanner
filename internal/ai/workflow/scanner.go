@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"AI_Visibility_Scanner/internal/model"
@@ -17,7 +16,6 @@ type Options struct {
 }
 
 type Scanner struct {
-	Planner  Planner  // 生成扫描计划，这里是固定流程
 	Executor Executor // 执行器
 	Options  Options  // 配置项
 }
@@ -32,7 +30,6 @@ func NewScanner(options Options) Scanner {
 	executor.LLMTimeout = options.LLMTimeout // Kimi 调用可能较慢。
 
 	return Scanner{
-		Planner:  NewPlanner(),
 		Executor: executor,
 		Options:  options,
 	}
@@ -45,24 +42,11 @@ func (s Scanner) Scan(ctx context.Context, request model.ScanRequest) (*model.Re
 	}
 
 	scanCtx := &model.ScanContext{
-		ScanID:      newScanID(),             // 用于串起本次扫描的所有结果。
-		Input:       request,                 // 保留原始请求，后续报告会用到。
-		Status:      model.ScanStatusRunning, // 扫描状态。
-		CurrentStep: model.StepCreated,       // 当前步骤。
-		StartedAt:   time.Now(),              // 用于计算扫描耗时。
+		Input: request, // 保留原始请求，后续报告会用到。
 	}
 
-	// Planner 决定步骤，Executor 负责按步骤推进上下文。
-	plan := s.Planner.BuildPlan(request)
-	if err := s.Executor.Execute(ctx, scanCtx, plan); err != nil {
+	if err := s.Executor.Execute(ctx, scanCtx); err != nil {
 		return scanCtx.Report, err
 	}
-	if scanCtx.Report == nil {
-		return nil, fmt.Errorf("扫描已完成，但未生成报告")
-	}
 	return scanCtx.Report, nil
-}
-
-func newScanID() string {
-	return "scan_" + time.Now().Format("20060102150405")
 }

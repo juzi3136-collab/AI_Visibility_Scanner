@@ -86,7 +86,6 @@ type chatCompletionResponse struct {
 }
 
 func NewClient(options ClientOptions) Client {
-	// 创建 OpenAI-compatible chat completions client。
 	httpClient := options.HTTPClient
 	if httpClient == nil {
 		timeout := options.Timeout

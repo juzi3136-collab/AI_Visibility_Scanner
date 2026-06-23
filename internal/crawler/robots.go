@@ -22,17 +22,16 @@ var AIAgentNames = []string{
 }
 
 func FetchRobots(ctx context.Context, fetcher *Fetcher, site *url.URL) model.RobotsResult {
-	// 抓取 /robots.txt，并判断主流 AI crawler 是否被屏蔽。
 	robotsURL := *site
 	robotsURL.Path = "/robots.txt"
 	robotsURL.RawQuery = ""
 	robotsURL.Fragment = ""
 
-	page := fetcher.Fetch(ctx, &robotsURL)
+	page := fetcher.Fetch(ctx, &robotsURL) //抓取robot.txt
 	result := model.RobotsResult{
 		URL:                   robotsURL.String(),
 		StatusCode:            page.StatusCode,
-		Content:               page.Body,
+		Content:               page.Body, //页面内容
 		AllowsGeneralCrawling: true,
 		AIAgents:              map[string]model.RobotAgentStatus{},
 	}
@@ -41,7 +40,7 @@ func FetchRobots(ctx context.Context, fetcher *Fetcher, site *url.URL) model.Rob
 	}
 	if page.StatusCode >= 200 && page.StatusCode < 300 && strings.TrimSpace(page.Body) != "" {
 		result.Exists = true
-		result.Sitemaps = extractSitemaps(page.Body)
+		result.Sitemaps = extractSitemaps(page.Body) // 读取所有 Sitemap: 后面的 sitemap 文件地址。
 		result.AllowsGeneralCrawling = allowsAgent(page.Body, "*").Allowed
 		for _, agent := range AIAgentNames {
 			match := allowsAgent(page.Body, agent)
@@ -77,7 +76,7 @@ type robotsMatch struct {
 
 func allowsAgent(content string, agent string) robotsMatch {
 	// 只处理当前项目关心的全站 allow/disallow 规则。
-	groups := parseRobotsGroups(content)
+	groups := parseRobotsGroups(content) // 解析robot并分组
 	best := robotsMatch{Allowed: true, Reason: "未匹配到 disallow 规则"}
 	for _, group := range groups {
 		if !group.matches(agent) {
@@ -118,57 +117,91 @@ func (g robotsGroup) matches(agent string) bool {
 
 func (g robotsGroup) ruleText(rule robotsRule) string {
 	return "User-agent: " + strings.Join(g.Agents, ", ") + " / " + rule.Directive + ": " + rule.Value
+	// 拼出类似 User-agent: GPTBot / disallow: /
 }
 
+// 解析robot
 func parseRobotsGroups(content string) []robotsGroup {
-	// 按空行切分 robots.txt group。
 	var groups []robotsGroup
 	current := robotsGroup{}
-	for _, rawLine := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(rawLine)
+	lines := strings.Split(content, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		// 空行 = 一个group结束
 		if line == "" {
-			if len(current.Agents) > 0 || len(current.Rules) > 0 {
+			if len(current.Agents) > 0 {
 				groups = append(groups, current)
-				current = robotsGroup{}
 			}
+			current = robotsGroup{}
 			continue
 		}
-		if idx := strings.Index(line, "#"); idx >= 0 {
-			line = strings.TrimSpace(line[:idx])
-		}
-		if line == "" || !strings.Contains(line, ":") {
+		// User-agent
+		if strings.HasPrefix(
+			strings.ToLower(line),
+			"user-agent:",
+		) {
+			agent := strings.TrimSpace(
+				strings.SplitN(line, ":", 2)[1],
+			)
+			current.Agents = append(
+				current.Agents,
+				agent,
+			)
 			continue
 		}
-		parts := strings.SplitN(line, ":", 2)
-		key := strings.ToLower(strings.TrimSpace(parts[0]))
-		value := strings.TrimSpace(parts[1])
-		switch key {
-		case "user-agent":
-			if len(current.Rules) > 0 {
-				groups = append(groups, current)
-				current = robotsGroup{}
-			}
-			current.Agents = append(current.Agents, value)
-		case "allow", "disallow":
-			current.Rules = append(current.Rules, robotsRule{Directive: key, Value: value})
+		// Allow
+		if strings.HasPrefix(
+			strings.ToLower(line),
+			"allow:",
+		) {
+			value := strings.TrimSpace(
+				strings.SplitN(line, ":", 2)[1],
+			)
+			current.Rules = append(
+				current.Rules,
+				robotsRule{
+					Directive: "allow",
+					Value:     value,
+				},
+			)
+
+			continue
+		}
+		// Disallow
+		if strings.HasPrefix(
+			strings.ToLower(line),
+			"disallow:",
+		) {
+
+			value := strings.TrimSpace(
+				strings.SplitN(line, ":", 2)[1],
+			)
+
+			current.Rules = append(
+				current.Rules,
+				robotsRule{
+					Directive: "disallow",
+					Value:     value,
+				},
+			)
+
+			continue
 		}
 	}
-	if len(current.Agents) > 0 || len(current.Rules) > 0 {
-		groups = append(groups, current)
-	}
+
 	return groups
 }
 
 func extractSitemaps(content string) []string {
 	var sitemaps []string
 	for _, rawLine := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(rawLine)
+		line := strings.TrimSpace(rawLine) // 去行首行尾空白
 		if !strings.Contains(line, ":") {
 			continue
 		}
-		parts := strings.SplitN(line, ":", 2)
+		parts := strings.SplitN(line, ":", 2) // 只按第一个冒号切分，保留 https:// 里的冒号。
 		if strings.EqualFold(strings.TrimSpace(parts[0]), "sitemap") {
-			sitemaps = append(sitemaps, strings.TrimSpace(parts[1]))
+			sitemaps = append(sitemaps, strings.TrimSpace(parts[1])) // 取出 Sitemap: 后面的 URL。
 		}
 	}
 	return sitemaps

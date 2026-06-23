@@ -26,37 +26,47 @@ func NewExecutor() Executor {
 }
 
 func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error {
+	//标准化url
 	site, err := crawler.NormalizeWebsiteURL(scanCtx.Input.WebsiteURL)
 	if err != nil {
 		return err
 	}
-	// 保留 SSRF 防护：所有外部请求先校验公网地址。
+	//SSRF防护
 	if err := e.Fetcher.Guard.Validate(ctx, site); err != nil {
 		return err
 	}
-	//标准化url
+	//初始化扫描上下文和报告
 	scanCtx.NormalizedURL = site.String()
 	scanCtx.Domain = site.Hostname()
 	scanCtx.Report = model.NewReport(scanCtx)
-	//抓去robot.txt
+
+	//抓取robot.txt 生成Robot_Report
 	scanCtx.Robots = crawler.FetchRobots(ctx, e.Fetcher, site)
 	crawlabilityReports := []model.ReportItem{
 		checker.AnalyzeAICrawlerProtocol(scanCtx.Robots),
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
+	//读取sitemaps里允许读取的文件
 	scanCtx.Sitemap = crawler.FetchSitemap(ctx, e.Fetcher, site, scanCtx.Robots)
 
+	//抓取首页，作为后续页面发现入口
 	homepageURL := *site
 	homepage := e.Fetcher.Fetch(ctx, &homepageURL)
 	scanCtx.Homepage = homepage
 	if homepage.Error != "" || homepage.StatusCode < 200 || homepage.StatusCode >= 400 {
 		return fmt.Errorf("首页不可读：%s", homepage.Error)
 	}
+
+	//对比 JS 开启和禁用后的页面渲染结果
+	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
+
+	//发现、抓取并抽取页面内容
 	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages)
 	scanCtx.FetchedPages = e.fetchPages(ctx, scanCtx.DiscoveredURLs)
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
+	//search 搜索收录条数（kimi web_search）和渲染能力分析
 	llmClient, llmConfigured := e.newLLMClient()
 	crawlabilityReports = append(crawlabilityReports,
 		checker.AnalyzeSearchIndex(ctx, checker.SearchIndexInput{
@@ -64,10 +74,11 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 			WebSearch:           llmClient,
 			WebSearchConfigured: llmConfigured,
 		}),
-		checker.AnalyzeRendering(scanCtx.PageExtracts),
+		checker.AnalyzeRendering(scanCtx.Rendering),
 	)
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
+	//可读性分析：Schema、语义化 HTML、TDK 匹配度
 	tdkReport := checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
 	readabilityReports := []model.ReportItem{
 		checker.AnalyzeSchemaOrg(scanCtx.PageExtracts),
@@ -76,6 +87,7 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupReadability, readabilityReports...)
 
+	//内容质量分析：问答密度、品牌产品共现、内容中心
 	cooccurrenceReport := checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
 	contentReports := []model.ReportItem{
 		checker.AnalyzeQADensity(scanCtx.PageExtracts),
@@ -84,10 +96,12 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
+	//使用 LLM 复核语义类报告
 	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{tdkReport, cooccurrenceReport})
 	if err != nil {
 		return err
 	}
+	//写回 LLM 更新后的报告项
 	for _, item := range updated {
 		switch item.ID {
 		case "tdk_alignment":

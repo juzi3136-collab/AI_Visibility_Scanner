@@ -24,10 +24,10 @@ type RobotsResult struct {
 }
 
 type RobotAgentStatus struct {
-	Agent       string `json:"agent"`
-	Status      string `json:"status"`
-	MatchedRule string `json:"matched_rule,omitempty"`
-	Reason      string `json:"reason,omitempty"`
+	Agent       string `json:"agent"`                  // AI crawler 名称
+	Status      string `json:"status"`                 // 访问状态：allowed 或 blocked
+	MatchedRule string `json:"matched_rule,omitempty"` // 命中的 robots.txt 规则
+	Reason      string `json:"reason,omitempty"`       // 状态判断原因
 }
 
 type SitemapResult struct {
@@ -59,4 +59,23 @@ type PageExtract struct {
 	RDFaTypes         []string          `json:"rdfa_types,omitempty"`          // RDFa 类型
 	Links             []string          `json:"links,omitempty"`               // 页面链接
 	OpenGraphTags     map[string]string `json:"open_graph_tags,omitempty"`     // OpenGraph 标签
+}
+
+type RenderingSnapshot struct {
+	URL       string `json:"url"`        // 抓取 URL
+	FinalURL  string `json:"final_url"`  // 浏览器最终 URL
+	HTML      string `json:"-"`          // 浏览器 DOM HTML，不输出到 JSON
+	HTMLBytes int    `json:"html_bytes"` // DOM HTML 字节数
+	TextBytes int    `json:"text_bytes"` // DOM 正文字节数
+	WordCount int    `json:"word_count"` // DOM 正文词数
+	Error     string `json:"error,omitempty"`
+}
+
+type RenderingComparison struct {
+	URL                string            `json:"url"`                            // 对比页面 URL
+	JSEnabled          RenderingSnapshot `json:"js_enabled"`                     // 正常执行 JS 后的页面
+	JSDisabled         RenderingSnapshot `json:"js_disabled"`                    // 禁用 JS 后的页面
+	HTMLRetentionRatio float64           `json:"html_retention_ratio,omitempty"` // 禁用 JS 后保留的 HTML 比例
+	TextRetentionRatio float64           `json:"text_retention_ratio,omitempty"` // 禁用 JS 后保留的正文比例
+	Error              string            `json:"error,omitempty"`                // 对比抓取错误
 }

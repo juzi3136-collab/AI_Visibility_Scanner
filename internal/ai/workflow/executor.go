@@ -13,12 +13,12 @@ import (
 )
 
 type Executor struct {
-	Fetcher    *crawler.Fetcher // HTTP 抓取器
-	LLMAPIKey  string           // LLM API 密钥
-	LLMBaseURL string           // LLM 基础地址
-	LLMEnabled bool             // 是否启用 LLM
-	LLMModel   string           // LLM 模型名
-	LLMTimeout time.Duration    // LLM 请求超时时间
+	Fetcher    *crawler.Fetcher
+	LLMAPIKey  string
+	LLMBaseURL string
+	LLMEnabled bool
+	LLMModel   string
+	LLMTimeout time.Duration
 }
 
 func NewExecutor() Executor {
@@ -47,23 +47,23 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
-	//读取sitemaps里允许读取的文件
+	//读取 sitemap
 	scanCtx.Sitemap = crawler.FetchSitemap(ctx, e.Fetcher, site, scanCtx.Robots)
 
-	//抓取首页，作为后续页面发现入口
+	//页面抓取入口：首页单独抓取，其他页面统一抓取，后续分析直接复用抓取结果。
 	homepageURL := *site
 	homepage := e.Fetcher.Fetch(ctx, &homepageURL)
 	scanCtx.Homepage = homepage
 	if homepage.Error != "" || homepage.StatusCode < 200 || homepage.StatusCode >= 400 {
-		return fmt.Errorf("首页不可读：%s", homepage.Error)
+		return fmt.Errorf("首页不可读：%s", fetchedPageError(homepage))
 	}
+	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages)
+	otherURLs := excludeURL(scanCtx.DiscoveredURLs, homepage.URL)
+	scanCtx.FetchedPages = append([]model.FetchedPage{homepage}, e.fetchPages(ctx, otherURLs)...)
 
 	//对比 JS 开启和禁用后的页面渲染结果
 	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
 
-	//发现、抓取并抽取页面内容
-	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages)
-	scanCtx.FetchedPages = e.fetchPages(ctx, scanCtx.DiscoveredURLs)
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）和渲染能力分析
@@ -115,7 +115,7 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 }
 
 func (e Executor) fetchPages(ctx context.Context, urls []string) []model.FetchedPage {
-	// 顺序抓取页面，仅保留成功且有 HTML body 的结果。
+	// 顺序抓取页面，并把每个 URL 的抓取结果存起来供后续分析使用。
 	pages := make([]model.FetchedPage, 0, len(urls))
 	for _, raw := range urls {
 		parsed, err := url.Parse(raw)
@@ -124,11 +124,44 @@ func (e Executor) fetchPages(ctx context.Context, urls []string) []model.Fetched
 			continue
 		}
 		page := e.Fetcher.Fetch(ctx, parsed) // Fetch 内部仍会做 SSRF 校验。
-		if page.StatusCode >= 200 && page.StatusCode < 400 && page.Body != "" {
-			pages = append(pages, page)
-		}
+		pages = append(pages, page)
 	}
 	return pages
+}
+
+func fetchedPageError(page model.FetchedPage) string {
+	if page.Error != "" {
+		return page.Error
+	}
+	if page.StatusCode > 0 {
+		return fmt.Sprintf("HTTP 状态码 %d", page.StatusCode)
+	}
+	return "无响应内容"
+}
+
+func excludeURL(urls []string, excluded string) []string {
+	excludedKey := comparableURLKey(excluded)
+	filtered := make([]string, 0, len(urls))
+	for _, raw := range urls {
+		if comparableURLKey(raw) == excludedKey {
+			continue
+		}
+		filtered = append(filtered, raw)
+	}
+	return filtered
+}
+
+func comparableURLKey(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	if parsed.Path == "" {
+		parsed.Path = "/"
+	}
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
 }
 
 func extractPages(pages []model.FetchedPage) []model.PageExtract {

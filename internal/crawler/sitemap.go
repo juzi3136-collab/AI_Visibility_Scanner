@@ -10,9 +10,11 @@ import (
 )
 
 func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots model.RobotsResult) model.SitemapResult {
-	// 优先使用 robots.txt 声明的 sitemap，否则尝试 /sitemap.xml。
+	// 这里只负责读取 sitemap 文件，这里不抓取这些 URL 对应的页面正文，由流程后续抓取。
 	candidates := robots.Sitemaps
+
 	if len(candidates) == 0 {
+		// robots.txt 没声明 sitemap 时，按约定尝试官网根路径下的 /sitemap.xml。
 		sitemapURL := *site
 		sitemapURL.Path = "/sitemap.xml"
 		sitemapURL.RawQuery = ""
@@ -21,6 +23,7 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 	}
 
 	for _, candidate := range candidates {
+		// sitemap 地址可能来自 robots.txt，先去掉空格并确认它是一个有效 URL
 		parsed, err := url.Parse(strings.TrimSpace(candidate))
 		if err != nil || parsed.Hostname() == "" {
 			continue
@@ -33,6 +36,7 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 		if page.Error != "" {
 			result.Error = page.Error
 		}
+
 		if page.StatusCode >= 200 && page.StatusCode < 300 && strings.TrimSpace(page.Body) != "" {
 			result.Exists = true
 			result.DiscoveredURLs = parseSitemapURLs(page.Body)
@@ -47,6 +51,9 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 	}
 }
 
+// sitemapURLSet 同时兼容两种 sitemap XML：
+// 1. urlset：直接列出页面 URL。
+// 2. sitemapindex：列出其他 sitemap 文件 URL。
 type sitemapURLSet struct {
 	URLs []struct {
 		Loc string `xml:"loc"`
@@ -57,17 +64,18 @@ type sitemapURLSet struct {
 }
 
 func parseSitemapURLs(body string) []string {
-	// 同时支持 urlset 和 sitemapindex。
 	var parsed sitemapURLSet
 	if err := xml.Unmarshal([]byte(body), &parsed); err != nil {
 		return nil
 	}
 	urls := make([]string, 0, len(parsed.URLs)+len(parsed.Sitemaps))
+
 	for _, item := range parsed.URLs {
 		if loc := strings.TrimSpace(item.Loc); loc != "" {
 			urls = append(urls, loc)
 		}
 	}
+
 	for _, item := range parsed.Sitemaps {
 		if loc := strings.TrimSpace(item.Loc); loc != "" {
 			urls = append(urls, loc)

@@ -31,7 +31,7 @@ func (c Config) WorkflowOptions() workflow.Options {
 	return workflow.Options{
 		LLMAPIKey:  c.LLMAPIKey,
 		LLMBaseURL: c.LLMBaseURL,
-		LLMEnabled: c.LLMAPIKey != "",
+		LLMEnabled: false,
 		LLMModel:   c.LLMModel,
 		LLMTimeout: c.LLMTimeout,
 	}

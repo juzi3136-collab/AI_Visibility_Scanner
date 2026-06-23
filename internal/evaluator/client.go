@@ -14,11 +14,11 @@ import (
 )
 
 type ClientOptions struct {
-	APIKey     string        // LLM API 密钥
-	BaseURL    string        // LLM 基础地址
-	Model      string        // 模型名
-	Timeout    time.Duration // 请求超时时间
-	HTTPClient *http.Client  // 测试时可注入 client
+	APIKey     string
+	BaseURL    string
+	Model      string
+	Timeout    time.Duration
+	HTTPClient *http.Client
 }
 
 type Client struct {

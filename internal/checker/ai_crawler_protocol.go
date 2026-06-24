@@ -17,25 +17,24 @@ func AnalyzeAICrawlerProtocol(robots model.RobotsResult, sitemap model.SitemapRe
 	}
 	sort.Strings(blocked)
 
-	score := 95
 	result := "未发现 robots.txt，默认视为允许主流 AI crawler 读取公开页面。"
 	recommendation := "如需精细控制 AI crawler 访问范围，可补充 robots.txt；如果希望开放收录，避免添加全站 Disallow。"
+	robotsScore := 40
 	if robots.Exists && len(blocked) == len(robots.AIAgents) && len(robots.AIAgents) > 0 {
-		score = 20
+		robotsScore = 10
 		result = "robots.txt 中主流 AI crawler 均被禁止读取，AI 可见性会明显受限。"
 		recommendation = "检查 GPTBot、ClaudeBot、Google-Extended、PerplexityBot 等 User-agent 规则，按业务需要开放核心公开页面。"
 	} else if robots.Exists && len(blocked) > 0 {
-		score = 60
+		robotsScore = 30
 		result = fmt.Sprintf("robots.txt 中部分主流 AI crawler 被限制读取，受限对象包括：%s。", strings.Join(blocked, "、"))
 		recommendation = "确认被禁止的 AI crawler 是否符合预期；若希望提升 AI 可见性，建议开放核心内容页并保留敏感路径限制。"
 	} else if robots.Exists {
-		score = 100
+		robotsScore = 50
 		result = "robots.txt 可访问，主流 AI crawler 未被明确禁止读取公开页面。"
 		recommendation = "保持 robots.txt 中 AI crawler 规则清晰，并同步声明 sitemap。"
 	}
-	if !sitemap.Exists && score > 75 {
-		score -= 10
-	}
+
+	score := robotsScore + sitemapScore(sitemap)
 
 	result = strings.Join([]string{
 		result,
@@ -94,6 +93,16 @@ func sitemapProtocolRecommendation(sitemap model.SitemapResult) string {
 		return "建议持续维护 sitemap.xml 或 sitemap_index.xml，确保其中包含首页、核心业务页、品牌内容页、文章页和重要详情页；当内容更新频繁时，可按页面类型拆分 sitemap 并保持更新时间准确。"
 	}
 	return "建议在 robots.txt 中明确声明 Sitemap 地址，并确保 sitemap.xml 或 sitemap_index.xml 返回 200 且包含核心公开页面；敏感路径仍可通过 Disallow 控制，但公开内容入口应保持清晰，便于 AI crawler 建立完整页面索引。"
+}
+
+func sitemapScore(sitemap model.SitemapResult) int {
+	if !sitemap.Exists {
+		return 0
+	}
+	if sitemap.TotalCount <= 0 {
+		return 50
+	}
+	return 50 * sitemap.AccessibleCount / sitemap.TotalCount
 }
 
 func sitemapItemFailureText(item model.SitemapItemResult, sitemap model.SitemapResult) string {

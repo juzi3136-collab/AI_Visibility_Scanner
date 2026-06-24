@@ -59,14 +59,12 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	if homepage.Error != "" || homepage.StatusCode < 200 || homepage.StatusCode >= 400 {
 		return fmt.Errorf("首页不可读：%s", fetchedPageError(homepage))
 	}
-	//
-	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages)
-	otherURLs := excludeURL(scanCtx.DiscoveredURLs, homepage.URL)
-	scanCtx.FetchedPages = append([]model.FetchedPage{homepage}, e.fetchPages(ctx, otherURLs)...)
+	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages) //页面发现
+	otherURLs := excludeURL(scanCtx.DiscoveredURLs, homepage.URL)                                                               //避免首页重复
+	scanCtx.FetchedPages = append([]model.FetchedPage{homepage}, e.fetchPages(ctx, otherURLs)...)                               //多页面顺序抓取
 
 	//对比 JS 开启和禁用后的页面渲染结果
 	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
-
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）和渲染能力分析

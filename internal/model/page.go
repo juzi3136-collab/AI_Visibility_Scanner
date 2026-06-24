@@ -43,7 +43,7 @@ type SitemapItemResult struct {
 	URL            string   `json:"url"`                       // sitemap URL
 	Exists         bool     `json:"exists"`                    // 当前 sitemap 是否可读
 	StatusCode     int      `json:"status_code,omitempty"`     // HTTP 状态码
-	DiscoveredURLs []string `json:"discovered_urls,omitempty"` // 当前 sitemap 中的 URL
+	DiscoveredURLs []string `json:"discovered_urls,omitempty"` // sitemap中解析出来真正共ai_crewler的知识URL
 	Error          string   `json:"error,omitempty"`           // 当前 sitemap 抓取错误
 }
 

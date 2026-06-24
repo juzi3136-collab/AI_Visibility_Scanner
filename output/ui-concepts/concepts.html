@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Visibility Scanner UI Concepts</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: #0b1115;
+      }
+      .canvas {
+        width: 1440px;
+        height: 1000px;
+        overflow: hidden;
+        position: relative;
+      }
+      .dark {
+        background:
+          linear-gradient(90deg, rgba(42, 245, 179, .10) 1px, transparent 1px),
+          linear-gradient(180deg, rgba(42, 245, 179, .07) 1px, transparent 1px),
+          radial-gradient(circle at 18% 14%, rgba(42, 245, 179, .20), transparent 26%),
+          radial-gradient(circle at 78% 8%, rgba(57, 137, 255, .20), transparent 28%),
+          #0a1118;
+        background-size: 52px 52px, 52px 52px, auto, auto, auto;
+        color: #eefbf7;
+        padding: 26px;
+      }
+      .dark::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(255,255,255,.05), transparent 26%, rgba(0,0,0,.18));
+        pointer-events: none;
+      }
+      .dark .topbar,
+      .dark .panel,
+      .dark .report-shell,
+      .dark .metric,
+      .dark .table,
+      .dark .mini-card {
+        background: rgba(12, 23, 31, .82);
+        border: 1px solid rgba(142, 255, 219, .16);
+        box-shadow: 0 24px 80px rgba(0,0,0,.25);
+      }
+      .topbar {
+        height: 76px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 22px;
+        position: relative;
+        z-index: 1;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+      }
+      .mark {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        letter-spacing: 0;
+      }
+      .dark .mark {
+        background: linear-gradient(135deg, #19f3b4, #3989ff);
+        color: #061015;
+        box-shadow: 0 0 34px rgba(25, 243, 180, .30);
+      }
+      .brand h1 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: 0;
+      }
+      .brand p {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: #93a7b5;
+      }
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+      }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: #a8bac6;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: #27e7a9;
+        box-shadow: 0 0 0 5px rgba(39, 231, 169, .13);
+      }
+      .button {
+        height: 38px;
+        border-radius: 8px;
+        padding: 0 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 760;
+      }
+      .dark .button {
+        background: rgba(39, 231, 169, .12);
+        color: #bdfbe5;
+        border: 1px solid rgba(39, 231, 169, .22);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 342px 1fr;
+        gap: 18px;
+        margin-top: 18px;
+        position: relative;
+        z-index: 1;
+      }
+      .left {
+        display: grid;
+        gap: 18px;
+      }
+      .panel,
+      .report-shell {
+        border-radius: 10px;
+        padding: 18px;
+      }
+      .section-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .section-title h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .section-title span {
+        font-size: 11px;
+        color: #7e93a2;
+      }
+      .field {
+        height: 46px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        padding: 0 13px;
+        margin-bottom: 12px;
+        font-size: 13px;
+      }
+      .dark .field {
+        color: #d9efe8;
+        background: rgba(255,255,255,.045);
+        border: 1px solid rgba(255,255,255,.08);
+      }
+      .primary {
+        height: 46px;
+        border-radius: 8px;
+        display: grid;
+        place-items: center;
+        font-weight: 820;
+        letter-spacing: 0;
+      }
+      .dark .primary {
+        color: #061016;
+        background: linear-gradient(135deg, #20f0b1, #65a4ff);
+        box-shadow: 0 16px 36px rgba(33, 240, 177, .22);
+      }
+      .target {
+        height: 48px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        margin-top: 10px;
+      }
+      .dark .target { background: rgba(255,255,255,.045); color: #c8d8df; }
+      .target span { color: #7f94a0; font-size: 12px; }
+      .report-shell {
+        min-height: 872px;
+      }
+      .report-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        margin-bottom: 18px;
+      }
+      .eyebrow {
+        text-transform: uppercase;
+        letter-spacing: .13em;
+        font-size: 11px;
+        margin: 0 0 8px;
+      }
+      .dark .eyebrow { color: #27e7a9; }
+      .report-head h2 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: 0;
+      }
+      .report-head p {
+        margin: 8px 0 0;
+        font-size: 13px;
+        color: #8fa3b0;
+        max-width: 620px;
+        line-height: 1.55;
+      }
+      .meta {
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 12px;
+        line-height: 1.5;
+        min-width: 188px;
+      }
+      .dark .meta {
+        background: rgba(39, 231, 169, .08);
+        color: #bdfbe5;
+        border: 1px solid rgba(39, 231, 169, .14);
+      }
+      .hero-row {
+        display: grid;
+        grid-template-columns: 320px 1fr;
+        gap: 16px;
+      }
+      .score-card {
+        border-radius: 10px;
+        padding: 18px;
+        min-height: 240px;
+        display: grid;
+        place-items: center;
+        text-align: center;
+      }
+      .dark .score-card {
+        background:
+          radial-gradient(circle at center, rgba(39, 231, 169, .22), transparent 58%),
+          rgba(255,255,255,.04);
+        border: 1px solid rgba(39, 231, 169, .18);
+      }
+      .ring {
+        width: 154px;
+        height: 154px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        position: relative;
+      }
+      .dark .ring {
+        background: conic-gradient(#27e7a9 0 78%, rgba(255,255,255,.08) 78% 100%);
+        box-shadow: 0 0 50px rgba(39,231,169,.18);
+      }
+      .ring::after {
+        content: "";
+        position: absolute;
+        inset: 13px;
+        border-radius: 50%;
+        background: #0d1820;
+      }
+      .ring strong {
+        position: relative;
+        z-index: 1;
+        font-size: 42px;
+      }
+      .ring span {
+        position: absolute;
+        z-index: 1;
+        transform: translateY(36px);
+        color: #8fa3b0;
+        font-size: 12px;
+      }
+      .score-card h3 { margin: 15px 0 5px; font-size: 16px; }
+      .score-card p { margin: 0; color: #8fa3b0; font-size: 12px; }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .metric {
+        min-height: 112px;
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .metric span { font-size: 12px; color: #8fa3b0; }
+      .metric strong { display: block; font-size: 34px; margin: 9px 0 8px; }
+      .bar {
+        height: 7px;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .dark .bar { background: rgba(255,255,255,.08); }
+      .bar i { display: block; height: 100%; border-radius: inherit; }
+      .dark .bar i { background: linear-gradient(90deg, #27e7a9, #65a4ff); }
+      .checks {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .mini-card {
+        min-height: 112px;
+        border-radius: 10px;
+        padding: 14px;
+      }
+      .mini-card span { font-size: 11px; color: #8fa3b0; }
+      .mini-card strong { display: block; margin-top: 10px; font-size: 18px; }
+      .mini-card p { margin: 8px 0 0; font-size: 12px; color: #879ba8; line-height: 1.45; }
+      .tabs {
+        display: flex;
+        gap: 8px;
+        margin: 18px 0 14px;
+      }
+      .tab {
+        padding: 9px 13px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 780;
+      }
+      .dark .tab { color: #8396a4; background: rgba(255,255,255,.04); }
+      .dark .tab.active { color: #061016; background: #27e7a9; }
+      .bottom-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .list-card {
+        min-height: 214px;
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .dark .list-card {
+        background: rgba(255,255,255,.035);
+        border: 1px solid rgba(255,255,255,.075);
+      }
+      .item {
+        display: flex;
+        gap: 10px;
+        padding: 11px 0;
+        border-bottom: 1px solid rgba(255,255,255,.07);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .bullet {
+        width: 8px;
+        height: 8px;
+        margin-top: 5px;
+        border-radius: 50%;
+        flex: 0 0 auto;
+      }
+      .dark .good { background: #27e7a9; }
+      .dark .warn { background: #ffbd5f; }
+      .table {
+        border-radius: 10px;
+        margin-top: 14px;
+        overflow: hidden;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1.4fr .6fr .6fr .6fr .6fr;
+        min-height: 42px;
+        align-items: center;
+        padding: 0 14px;
+        gap: 10px;
+        font-size: 12px;
+        border-bottom: 1px solid rgba(255,255,255,.06);
+      }
+      .row.head { color: #7d919f; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
+
+      .light {
+        background:
+          linear-gradient(180deg, #f8fbff 0, #eef4f8 100%);
+        color: #17232b;
+        padding: 26px;
+      }
+      .light .topbar,
+      .light .panel,
+      .light .report-shell,
+      .light .metric,
+      .light .mini-card,
+      .light .table,
+      .light .list-card {
+        background: rgba(255,255,255,.90);
+        border: 1px solid #dbe6eb;
+        box-shadow: 0 18px 46px rgba(31, 52, 66, .08);
+      }
+      .light .mark {
+        background: #172b36;
+        color: #ffffff;
+      }
+      .light .brand p,
+      .light .section-title span,
+      .light .target span,
+      .light .report-head p,
+      .light .metric span,
+      .light .mini-card span,
+      .light .mini-card p {
+        color: #667782;
+      }
+      .light .button {
+        background: #eef5f7;
+        color: #17232b;
+        border: 1px solid #dbe6eb;
+      }
+      .light .field {
+        background: #f7fafb;
+        border: 1px solid #dbe6eb;
+        color: #24323a;
+      }
+      .light .primary {
+        background: #096b63;
+        color: #ffffff;
+        box-shadow: 0 14px 28px rgba(9, 107, 99, .18);
+      }
+      .light .target { background: #f7fafb; border: 1px solid #e2ebef; }
+      .light .eyebrow { color: #096b63; }
+      .light .meta {
+        background: #eef7f5;
+        border: 1px solid #d5ebe7;
+        color: #096b63;
+      }
+      .light .score-card {
+        background: linear-gradient(180deg, #f8fffd, #ffffff);
+        border: 1px solid #d5ebe7;
+      }
+      .light .ring {
+        background: conic-gradient(#096b63 0 78%, #e2ebef 78% 100%);
+      }
+      .light .ring::after { background: #ffffff; }
+      .light .ring span { color: #667782; }
+      .light .bar { background: #e7eff2; }
+      .light .bar i { background: #096b63; }
+      .light .tab { color: #63747f; background: #eef4f7; }
+      .light .tab.active { background: #172b36; color: white; }
+      .light .item { border-bottom: 1px solid #e6eef2; color: #273944; }
+      .light .good { background: #14a085; }
+      .light .warn { background: #e79b2f; }
+      .light .row { border-bottom: 1px solid #e6eef2; }
+      .light .row.head { color: #7a8b95; }
+    </style>
+  </head>
+  <body>
+    <div class="canvas dark" id="dark-concept">
+      <header class="topbar">
+        <div class="brand">
+          <div class="mark">AI</div>
+          <div>
+            <h1>AI Visibility Scanner</h1>
+            <p>AI 可见性审计控制台</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span class="status"><i class="dot"></i>API 正常</span>
+          <span class="button">重新检查</span>
+        </div>
+      </header>
+      <main class="layout">
+        <aside class="left">
+          <section class="panel">
+            <div class="section-title"><h2>新建扫描</h2><span>POST /api/scan</span></div>
+            <div class="field">https://openai.com</div>
+            <div class="field">OpenAI</div>
+            <div class="field">Max Pages · 10</div>
+            <div class="field">http://localhost:8080/api</div>
+            <div class="primary">开始扫描</div>
+          </section>
+          <section class="panel">
+            <div class="section-title"><h2>最近目标</h2><span>3</span></div>
+            <div class="target"><b>openai.com</b><span>78 / A-</span></div>
+            <div class="target"><b>anthropic.com</b><span>74 / B+</span></div>
+            <div class="target"><b>perplexity.ai</b><span>81 / A</span></div>
+          </section>
+          <section class="panel">
+            <div class="section-title"><h2>扫描状态</h2><span>workflow</span></div>
+            <div class="target"><b>Robots</b><span>passed</span></div>
+            <div class="target"><b>Sitemap</b><span>parsed</span></div>
+            <div class="target"><b>LLM Audit</b><span>running</span></div>
+          </section>
+        </aside>
+        <section class="report-shell">
+          <div class="report-head">
+            <div>
+              <p class="eyebrow">REPORT PREVIEW</p>
+              <h2>openai.com</h2>
+              <p>AI 能够抓取核心页面并理解实体关系，但知识表达仍可通过结构化摘要与引用友好内容增强。</p>
+            </div>
+            <div class="meta"><b>2026-06-24</b><br />10 pages · 1248 ms<br />LLM enabled · web-search enabled</div>
+          </div>
+          <div class="hero-row">
+            <div class="score-card">
+              <div class="ring"><strong>78</strong><span>Grade A-</span></div>
+              <h3>AI 可见性良好</h3>
+              <p>推荐优先修复 4 个引用信号</p>
+            </div>
+            <div>
+              <div class="metrics">
+                <div class="metric"><span>AI Crawlability</span><strong>86</strong><div class="bar"><i style="width:86%"></i></div></div>
+                <div class="metric"><span>AI Readability</span><strong>72</strong><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="metric"><span>Content Quality</span><strong>76</strong><div class="bar"><i style="width:76%"></i></div></div>
+              </div>
+              <div class="checks">
+                <div class="mini-card"><span>Robots</span><strong>允许抓取</strong><p>AI crawler 协议状态良好</p></div>
+                <div class="mini-card"><span>Sitemap</span><strong>存在</strong><p>发现 26 个 URL</p></div>
+                <div class="mini-card"><span>Search Index</span><strong>Indexed</strong><p>Kimi web-search 有收录信号</p></div>
+                <div class="mini-card"><span>Rendering</span><strong>SSR</strong><p>核心内容静态可读取</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="tabs">
+            <span class="tab active">Overview</span><span class="tab">Diagnostics</span><span class="tab">Recommendations</span><span class="tab">Pages</span>
+          </div>
+          <div class="bottom-grid">
+            <div class="list-card">
+              <div class="section-title"><h2>主要优势</h2><span>3</span></div>
+              <div class="item"><i class="bullet good"></i><span>核心页面可被搜索与 AI crawler 访问。</span></div>
+              <div class="item"><i class="bullet good"></i><span>站点主题与品牌实体识别清晰。</span></div>
+              <div class="item"><i class="bullet good"></i><span>产品页具备较强的问题回答价值。</span></div>
+            </div>
+            <div class="list-card">
+              <div class="section-title"><h2>主要风险</h2><span>4</span></div>
+              <div class="item"><i class="bullet warn"></i><span>缺少面向 AI 引用的事实摘要模块。</span></div>
+              <div class="item"><i class="bullet warn"></i><span>Schema 覆盖不足，实体关系可增强。</span></div>
+              <div class="item"><i class="bullet warn"></i><span>部分页面 H1 与正文语义不一致。</span></div>
+            </div>
+          </div>
+          <div class="table">
+            <div class="row head"><span>URL</span><span>状态</span><span>渲染</span><span>词数</span><span>Schema</span></div>
+            <div class="row"><span>/product</span><span>200</span><span>SSR</span><span>1240</span><span>Article</span></div>
+            <div class="row"><span>/research</span><span>200</span><span>SSR</span><span>2180</span><span>Missing</span></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="canvas light" id="light-concept">
+      <header class="topbar">
+        <div class="brand">
+          <div class="mark">AI</div>
+          <div>
+            <h1>AI Visibility Scanner</h1>
+            <p>AI 可见性审计控制台</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span class="status"><i class="dot"></i>API 正常</span>
+          <span class="button">重新检查</span>
+        </div>
+      </header>
+      <main class="layout">
+        <aside class="left">
+          <section class="panel">
+            <div class="section-title"><h2>新建扫描</h2><span>POST /api/scan</span></div>
+            <div class="field">https://openai.com</div>
+            <div class="field">OpenAI</div>
+            <div class="field">Max Pages · 10</div>
+            <div class="field">http://localhost:8080/api</div>
+            <div class="primary">开始扫描</div>
+          </section>
+          <section class="panel">
+            <div class="section-title"><h2>最近目标</h2><span>3</span></div>
+            <div class="target"><b>openai.com</b><span>78 / A-</span></div>
+            <div class="target"><b>anthropic.com</b><span>74 / B+</span></div>
+            <div class="target"><b>perplexity.ai</b><span>81 / A</span></div>
+          </section>
+          <section class="panel">
+            <div class="section-title"><h2>扫描状态</h2><span>workflow</span></div>
+            <div class="target"><b>Robots</b><span>passed</span></div>
+            <div class="target"><b>Sitemap</b><span>parsed</span></div>
+            <div class="target"><b>LLM Audit</b><span>running</span></div>
+          </section>
+        </aside>
+        <section class="report-shell">
+          <div class="report-head">
+            <div>
+              <p class="eyebrow">REPORT PREVIEW</p>
+              <h2>openai.com</h2>
+              <p>AI 能够抓取核心页面并理解实体关系，但知识表达仍可通过结构化摘要与引用友好内容增强。</p>
+            </div>
+            <div class="meta"><b>2026-06-24</b><br />10 pages · 1248 ms<br />LLM enabled · web-search enabled</div>
+          </div>
+          <div class="hero-row">
+            <div class="score-card">
+              <div class="ring"><strong>78</strong><span>Grade A-</span></div>
+              <h3>AI 可见性良好</h3>
+              <p>推荐优先修复 4 个引用信号</p>
+            </div>
+            <div>
+              <div class="metrics">
+                <div class="metric"><span>AI Crawlability</span><strong>86</strong><div class="bar"><i style="width:86%"></i></div></div>
+                <div class="metric"><span>AI Readability</span><strong>72</strong><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="metric"><span>Content Quality</span><strong>76</strong><div class="bar"><i style="width:76%"></i></div></div>
+              </div>
+              <div class="checks">
+                <div class="mini-card"><span>Robots</span><strong>允许抓取</strong><p>AI crawler 协议状态良好</p></div>
+                <div class="mini-card"><span>Sitemap</span><strong>存在</strong><p>发现 26 个 URL</p></div>
+                <div class="mini-card"><span>Search Index</span><strong>Indexed</strong><p>Kimi web-search 有收录信号</p></div>
+                <div class="mini-card"><span>Rendering</span><strong>SSR</strong><p>核心内容静态可读取</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="tabs">
+            <span class="tab active">Overview</span><span class="tab">Diagnostics</span><span class="tab">Recommendations</span><span class="tab">Pages</span>
+          </div>
+          <div class="bottom-grid">
+            <div class="list-card">
+              <div class="section-title"><h2>主要优势</h2><span>3</span></div>
+              <div class="item"><i class="bullet good"></i><span>核心页面可被搜索与 AI crawler 访问。</span></div>
+              <div class="item"><i class="bullet good"></i><span>站点主题与品牌实体识别清晰。</span></div>
+              <div class="item"><i class="bullet good"></i><span>产品页具备较强的问题回答价值。</span></div>
+            </div>
+            <div class="list-card">
+              <div class="section-title"><h2>主要风险</h2><span>4</span></div>
+              <div class="item"><i class="bullet warn"></i><span>缺少面向 AI 引用的事实摘要模块。</span></div>
+              <div class="item"><i class="bullet warn"></i><span>Schema 覆盖不足，实体关系可增强。</span></div>
+              <div class="item"><i class="bullet warn"></i><span>部分页面 H1 与正文语义不一致。</span></div>
+            </div>
+          </div>
+          <div class="table">
+            <div class="row head"><span>URL</span><span>状态</span><span>渲染</span><span>词数</span><span>Schema</span></div>
+            <div class="row"><span>/product</span><span>200</span><span>SSR</span><span>1240</span><span>Article</span></div>
+            <div class="row"><span>/research</span><span>200</span><span>SSR</span><span>2180</span><span>Missing</span></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

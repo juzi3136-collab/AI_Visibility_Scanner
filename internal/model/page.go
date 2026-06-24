@@ -31,11 +31,20 @@ type RobotAgentStatus struct {
 }
 
 type SitemapResult struct {
+	URL            string              `json:"url"`                       // 汇总用 sitemap URL
+	Exists         bool                `json:"exists"`                    // 是否至少有一个 sitemap 可读
+	StatusCode     int                 `json:"status_code,omitempty"`     // 汇总用 HTTP 状态码
+	DiscoveredURLs []string            `json:"discovered_urls,omitempty"` // 所有可读 sitemap 中的 URL
+	Items          []SitemapItemResult `json:"items,omitempty"`           // 每个 sitemap 的抓取明细
+	Error          string              `json:"error,omitempty"`           // 汇总抓取错误
+}
+
+type SitemapItemResult struct {
 	URL            string   `json:"url"`                       // sitemap URL
-	Exists         bool     `json:"exists"`                    // 是否可读
+	Exists         bool     `json:"exists"`                    // 当前 sitemap 是否可读
 	StatusCode     int      `json:"status_code,omitempty"`     // HTTP 状态码
-	DiscoveredURLs []string `json:"discovered_urls,omitempty"` // sitemap 中的 URL
-	Error          string   `json:"error,omitempty"`           // 抓取错误
+	DiscoveredURLs []string `json:"discovered_urls,omitempty"` // 当前 sitemap 中的 URL
+	Error          string   `json:"error,omitempty"`           // 当前 sitemap 抓取错误
 }
 
 type PageExtract struct {

@@ -40,10 +40,10 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	scanCtx.Domain = site.Hostname()
 	scanCtx.Report = model.NewReport(scanCtx)
 
-	//抓取 robots.txt，先保留协议规则和 sitemap 声明。
+	//抓取 robots.txt，解析出协议规则和 sitemap
 	scanCtx.Robots = crawler.FetchRobots(ctx, e.Fetcher, site)
 
-	//读取 sitemap，作为 robots 协议报告中的页面发现补充证据。
+	//解析robots.Sitemaps里面的url
 	scanCtx.Sitemap = crawler.FetchSitemap(ctx, e.Fetcher, site, scanCtx.Robots)
 
 	//生成 robots + sitemap 协议报告。
@@ -52,13 +52,14 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
-	//页面抓取入口：首页单独抓取，其他页面统一抓取，后续分析直接复用抓取结果。
+	//页面抓取
 	homepageURL := *site
-	homepage := e.Fetcher.Fetch(ctx, &homepageURL)
+	homepage := e.Fetcher.Fetch(ctx, &homepageURL) //首页抓取
 	scanCtx.Homepage = homepage
 	if homepage.Error != "" || homepage.StatusCode < 200 || homepage.StatusCode >= 400 {
 		return fmt.Errorf("首页不可读：%s", fetchedPageError(homepage))
 	}
+	//
 	scanCtx.DiscoveredURLs = crawler.DiscoverPages(site, scanCtx.Sitemap.DiscoveredURLs, homepage.Body, scanCtx.Input.MaxPages)
 	otherURLs := excludeURL(scanCtx.DiscoveredURLs, homepage.URL)
 	scanCtx.FetchedPages = append([]model.FetchedPage{homepage}, e.fetchPages(ctx, otherURLs)...)

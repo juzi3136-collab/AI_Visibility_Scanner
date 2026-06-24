@@ -7,11 +7,11 @@ type ScanRequest struct {
 }
 
 type ScanContext struct {
-	Input          ScanRequest         //输入
-	NormalizedURL  string              //标准化url
-	Domain         string              //域名
-	Robots         RobotsResult        // robots.txt 抓取结果
-	Sitemap        SitemapResult       // sitemap 抓取结果
+	Input          ScanRequest
+	NormalizedURL  string
+	Domain         string
+	Robots         RobotsResult
+	Sitemap        SitemapResult
 	Homepage       FetchedPage         // 首页抓取结果
 	DiscoveredURLs []string            // 发现的待扫描 URL
 	FetchedPages   []FetchedPage       // 已抓取页面

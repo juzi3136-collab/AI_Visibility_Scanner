@@ -157,11 +157,13 @@ function renderScores(scores) {
 
   els.metricStrip.innerHTML = items
     .map(([label, value]) => {
-      const score = value?.score ?? "--";
+      const rawScore = value?.score;
+      const score = rawScore ?? "--";
+      const width = Number.isFinite(Number(rawScore)) ? clampNumber(rawScore, 0, 100) : 0;
       const level = value?.level || "pending";
       const weight = value?.weight ? `权重 ${value.weight}` : "等待评分";
       return `
-        <article>
+        <article style="--metric-score: ${width}%">
           <span>${escapeHtml(label)}</span>
           <strong>${escapeHtml(String(score))}</strong>
           <p>${escapeHtml(level)} · ${escapeHtml(weight)}</p>

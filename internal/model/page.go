@@ -73,7 +73,7 @@ type PageExtract struct {
 type RenderingSnapshot struct {
 	URL       string `json:"url"`        // 抓取 URL
 	FinalURL  string `json:"final_url"`  // 浏览器最终 URL
-	HTML      string `json:"-"`          // 浏览器 DOM HTML，不输出到 JSON
+	HTML      string `json:"-"`          // 浏览器 DOM HTML
 	HTMLBytes int    `json:"html_bytes"` // DOM HTML 字节数
 	TextBytes int    `json:"text_bytes"` // DOM 正文字节数
 	WordCount int    `json:"word_count"` // DOM 正文词数
@@ -82,8 +82,8 @@ type RenderingSnapshot struct {
 
 type RenderingComparison struct {
 	URL                string            `json:"url"`                            // 对比页面 URL
-	JSEnabled          RenderingSnapshot `json:"js_enabled"`                     // 正常执行 JS 后的页面
-	JSDisabled         RenderingSnapshot `json:"js_disabled"`                    // 禁用 JS 后的页面
+	JSEnabled          RenderingSnapshot `json:"js_enabled"`                     // 正常 JS y页面
+	JSDisabled         RenderingSnapshot `json:"js_disabled"`                    // 禁用 JS 页面
 	HTMLRetentionRatio float64           `json:"html_retention_ratio,omitempty"` // 禁用 JS 后保留的 HTML 比例
 	TextRetentionRatio float64           `json:"text_retention_ratio,omitempty"` // 禁用 JS 后保留的正文比例
 	Error              string            `json:"error,omitempty"`                // 对比抓取错误

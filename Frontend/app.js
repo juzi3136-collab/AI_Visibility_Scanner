@@ -33,8 +33,6 @@ const els = {
   diagnosticCount: document.querySelector("#diagnosticCount"),
   recommendationList: document.querySelector("#recommendationList"),
   recommendationCount: document.querySelector("#recommendationCount"),
-  pageTableBody: document.querySelector("#pageTableBody"),
-  pageCount: document.querySelector("#pageCount"),
   recentTargets: document.querySelector("#recentTargets"),
   recentCount: document.querySelector("#recentCount"),
 };
@@ -48,6 +46,7 @@ els.form.addEventListener("submit", async (event) => {
 });
 
 els.healthButton.addEventListener("click", checkHealth);
+lockShellScroll();
 
 document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => {
@@ -57,6 +56,19 @@ document.querySelectorAll(".tab-button").forEach((button) => {
     document.querySelector(`#tab-${button.dataset.tab}`).classList.add("is-active");
   });
 });
+
+function lockShellScroll() {
+  const lockedAreas = [document.querySelector(".topbar"), document.querySelector(".scan-panel")].filter(Boolean);
+  lockedAreas.forEach((area) => {
+    area.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+      },
+      { passive: false },
+    );
+  });
+}
 
 async function runScan() {
   const payload = {
@@ -90,9 +102,9 @@ async function runScan() {
       throw new Error("接口返回中没有 report 字段。");
     }
 
-    state.report = report;
+    state.report = normalizeReport(report);
     rememberTarget(payload);
-    renderReport(report);
+    renderReport(state.report);
     setApiStatus("online", "API 已连接");
   } catch (error) {
     showError(error.message || "扫描请求失败。");
@@ -115,23 +127,87 @@ async function checkHealth() {
   }
 }
 
+function normalizeReport(report) {
+  if (!Array.isArray(report?.report)) {
+    return report;
+  }
+
+  const groups = report.report;
+  const diagnostics = groups.flatMap((group) =>
+    (group.diagnostics || []).map((item) => ({
+      id: item.id,
+      title: item.name || item.title || item.id,
+      description: item.result || item.description || "暂无说明。",
+      recommendation: item.recommendation || "",
+      score: item.score,
+      status: scoreStatus(item.score),
+      severity: scoreSeverity(item.score),
+      category: group.name || "诊断项",
+    })),
+  );
+  const recommendations = diagnostics
+    .filter((item) => item.recommendation)
+    .map((item, index) => ({
+      title: item.title,
+      description: item.recommendation,
+      priority: index + 1,
+      impact: item.score == null ? "--" : scoreImpact(item.score),
+    }));
+  const groupScores = groups.map((group) => ({
+    name: group.name,
+    score: averageScore(group.diagnostics || []),
+  }));
+  const overallScore = averageScore(diagnostics);
+  const lowestItems = diagnostics
+    .filter((item) => Number.isFinite(Number(item.score)))
+    .sort((a, b) => Number(a.score) - Number(b.score));
+  const highestItems = [...lowestItems].reverse();
+
+  return {
+    ...report,
+    summary: {
+      overall_score: overallScore,
+      grade: gradeFromScore(overallScore),
+      ai_visibility_level: levelFromScore(overallScore),
+      one_sentence_diagnosis: buildDiagnosisSentence(report, overallScore),
+      top_strengths: highestItems.slice(0, 3).map((item) => `${item.title}：${item.description}`),
+      top_risks: lowestItems
+        .filter((item) => Number(item.score) < 80)
+        .slice(0, 3)
+        .map((item) => `${item.title}：${item.description}`),
+    },
+    scores: {
+      ai_crawlability: scoreBucket(groupScores[0]),
+      ai_readability: scoreBucket(groupScores[1]),
+      content_quality: scoreBucket(groupScores[2]),
+    },
+    diagnostics,
+    recommendations,
+    technical_checks: buildTechnicalChecks(diagnostics),
+    metadata: {
+      scan_duration_ms: report.metadata?.scan_duration_ms || 0,
+      llm_enabled: Boolean(report.metadata?.llm_enabled),
+      web_search_enabled: Boolean(report.metadata?.web_search_enabled),
+    },
+  };
+}
+
 function renderReport(report) {
   const summary = report.summary || {};
   const metadata = report.metadata || {};
   const diagnostics = report.diagnostics || [];
   const recommendations = report.recommendations || [];
-  const pages = report.page_analysis || [];
 
   const score = clampNumber(summary.overall_score, 0, 100);
   els.reportTitle.textContent = report.website_url || "扫描报告";
   els.reportSubtitle.textContent = summary.one_sentence_diagnosis || "已生成结构化 AI 可见性报告。";
   els.reportMeta.innerHTML = `
     <strong>${formatDate(report.scanned_at)}</strong>
-    <span>${metadata.pages_scanned || 0} pages · ${metadata.scan_duration_ms || 0} ms</span>
-    <span>${metadata.llm_enabled ? "LLM enabled" : "LLM skipped"} · ${metadata.web_search_enabled ? "web-search enabled" : "web-search skipped"}</span>
+    <span>${metadata.scan_duration_ms || 0} ms</span>
+    <span>${metadata.llm_enabled ? "AI 复核已启用" : "AI 复核未启用"} · ${metadata.web_search_enabled ? "搜索校验已启用" : "搜索校验未启用"}</span>
   `;
   els.overallScore.textContent = Number.isFinite(score) ? score : "--";
-  els.overallGrade.textContent = summary.grade || "Grade";
+  els.overallGrade.textContent = summary.grade || "等级";
   els.scoreRing.style.setProperty("--score", Number.isFinite(score) ? score : 0);
   els.visibilityLevel.textContent = summary.ai_visibility_level || "AI 可见性水平";
   els.oneSentence.textContent = summary.one_sentence_diagnosis || "暂无一句话诊断。";
@@ -145,14 +221,13 @@ function renderReport(report) {
   renderTechnicalChecks(report.technical_checks || {});
   renderDiagnostics(diagnostics);
   renderRecommendations(recommendations);
-  renderPages(pages);
 }
 
 function renderScores(scores) {
   const items = [
-    ["AI Crawlability", scores.ai_crawlability || scores.crawlability],
-    ["AI Readability", scores.ai_readability || scores.readability],
-    ["Content Quality", scores.content_quality || scores.content],
+    ["AI 抓取友好度", scores.ai_crawlability || scores.crawlability],
+    ["AI 可读性", scores.ai_readability || scores.readability],
+    ["内容质量", scores.content_quality || scores.content],
   ];
 
   els.metricStrip.innerHTML = items
@@ -160,7 +235,7 @@ function renderScores(scores) {
       const rawScore = value?.score;
       const score = rawScore ?? "--";
       const width = Number.isFinite(Number(rawScore)) ? clampNumber(rawScore, 0, 100) : 0;
-      const level = value?.level || "pending";
+      const level = displayValue(value?.level || "pending");
       const weight = value?.weight ? `权重 ${value.weight}` : "等待评分";
       return `
         <article style="--metric-score: ${width}%">
@@ -180,10 +255,10 @@ function renderTechnicalChecks(checks) {
   const rendering = checks.rendering || {};
 
   const rows = [
-    ["Robots", robots.exists ? "存在" : "缺失", robots.allows_general_crawling ? "允许通用抓取" : robots.error || "未确认"],
-    ["Sitemap", sitemap.exists ? "存在" : "缺失", `${(sitemap.discovered_urls || []).length} 个 URL`],
-    ["Search Index", boolText(search.indexed), search.summary || search.query || "未启用或未返回"],
-    ["Rendering", rendering.render_mode || rendering.mode || "--", rendering.summary || "CSR / SSR 静态信号"],
+    ["爬虫协议", robots.exists ? "存在" : "缺失", robots.allows_general_crawling ? "允许通用抓取" : robots.error || "未确认"],
+    ["站点地图", sitemap.exists ? "存在" : "缺失", `${(sitemap.discovered_urls || []).length} 个 URL`],
+    ["搜索收录", boolText(search.indexed), search.summary || search.query || "未启用或未返回"],
+    ["渲染方式", rendering.render_mode || rendering.mode || "--", rendering.summary || "CSR / SSR 静态信号"],
   ];
 
   els.technicalChecks.innerHTML = rows
@@ -208,17 +283,20 @@ function renderDiagnostics(diagnostics) {
 
   els.diagnosticList.innerHTML = diagnostics
     .map((item) => {
-      const score = item.score == null ? "" : `<span class="small-chip">score ${item.score}</span>`;
+      const score = item.score == null ? "" : `<span class="small-chip">得分 ${item.score}</span>`;
+      const status = displayValue(item.status || "skipped");
+      const severity = displayValue(item.severity || "info");
       return `
         <article class="diagnostic-item">
           <div class="diagnostic-head">
             <h3>${escapeHtml(item.title || item.id || "诊断项")}</h3>
-            <span class="status-chip ${escapeHtml(item.status || "skipped")}">${escapeHtml(item.status || "skipped")}</span>
+            <span class="status-chip ${escapeHtml(item.status || "skipped")}">${escapeHtml(status)}</span>
           </div>
           <p>${escapeHtml(item.description || "暂无说明。")}</p>
+          ${item.recommendation ? `<p><strong>建议：</strong>${escapeHtml(item.recommendation)}</p>` : ""}
           <div class="badge-row">
-            <span class="small-chip">${escapeHtml(item.category || "unknown")}</span>
-            <span class="small-chip">${escapeHtml(item.severity || "info")}</span>
+            <span class="small-chip">${escapeHtml(item.category || "未分类")}</span>
+            <span class="small-chip">${escapeHtml(severity)}</span>
             ${score}
           </div>
         </article>
@@ -244,32 +322,9 @@ function renderRecommendations(recommendations) {
           </div>
           <p>${escapeHtml(item.description || "暂无说明。")}</p>
           <div class="badge-row">
-            <span class="small-chip">Impact: ${escapeHtml(item.impact || "--")}</span>
-            <span class="small-chip">Effort: ${escapeHtml(item.effort || "--")}</span>
+            <span class="small-chip">影响：${escapeHtml(item.impact || "--")}</span>
           </div>
         </article>
-      `,
-    )
-    .join("");
-}
-
-function renderPages(pages) {
-  els.pageCount.textContent = String(pages.length);
-  if (!pages.length) {
-    els.pageTableBody.innerHTML = `<tr><td colspan="5">暂无页面数据</td></tr>`;
-    return;
-  }
-
-  els.pageTableBody.innerHTML = pages
-    .map(
-      (page) => `
-        <tr>
-          <td class="url-cell" title="${escapeHtml(page.url || "")}">${escapeHtml(page.url || "--")}</td>
-          <td>${escapeHtml(String(page.status_code || "--"))}</td>
-          <td>${escapeHtml(page.render_mode || "--")}</td>
-          <td>${escapeHtml(String(page.word_count || 0))}</td>
-          <td>${escapeHtml((page.structured_data_types || []).join(", ") || "--")}</td>
-        </tr>
       `,
     )
     .join("");
@@ -374,10 +429,118 @@ function boolText(value) {
   return "--";
 }
 
+function displayValue(value) {
+  const labels = {
+    pass: "通过",
+    warning: "需关注",
+    fail: "未通过",
+    error: "异常",
+    skipped: "已跳过",
+    pending: "等待评分",
+    info: "信息",
+    low: "低风险",
+    medium: "中风险",
+    high: "高风险",
+    unknown: "未知",
+  };
+  return labels[value] || value;
+}
+
 function clampNumber(value, min, max) {
   const number = Number(value);
   if (!Number.isFinite(number)) return NaN;
   return Math.max(min, Math.min(max, number));
+}
+
+function averageScore(items) {
+  const scores = items.map((item) => Number(item.score)).filter(Number.isFinite);
+  if (!scores.length) return NaN;
+  return Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length);
+}
+
+function scoreBucket(group) {
+  if (!group) return { score: NaN, level: "pending" };
+  return {
+    score: group.score,
+    level: levelFromScore(group.score),
+    weight: group.name,
+  };
+}
+
+function scoreStatus(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "skipped";
+  if (value >= 80) return "pass";
+  if (value >= 60) return "warning";
+  return "fail";
+}
+
+function scoreSeverity(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "info";
+  if (value >= 80) return "low";
+  if (value >= 60) return "medium";
+  return "high";
+}
+
+function scoreImpact(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "--";
+  if (value >= 80) return "巩固优势";
+  if (value >= 60) return "中等";
+  return "高";
+}
+
+function gradeFromScore(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "等级";
+  if (value >= 90) return "A";
+  if (value >= 80) return "B";
+  if (value >= 70) return "C";
+  if (value >= 60) return "D";
+  return "E";
+}
+
+function levelFromScore(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "pending";
+  if (value >= 90) return "优秀";
+  if (value >= 80) return "良好";
+  if (value >= 70) return "可提升";
+  if (value >= 60) return "存在风险";
+  return "高风险";
+}
+
+function buildDiagnosisSentence(report, score) {
+  const level = levelFromScore(score);
+  const domain = report.domain || hostname(report.website_url) || "当前网站";
+  if (!Number.isFinite(Number(score))) {
+    return `${domain} 已生成结构化 AI 可见性报告。`;
+  }
+  return `${domain} 的 AI 可见性整体为${level}，综合得分 ${score}。`;
+}
+
+function buildTechnicalChecks(diagnostics) {
+  const byId = Object.fromEntries(diagnostics.map((item) => [item.id, item]));
+  return {
+    robots_txt: {
+      exists: byId.ai_crawler_protocol?.score > 0,
+      allows_general_crawling: byId.ai_crawler_protocol?.score >= 80,
+      error: byId.ai_crawler_protocol?.description,
+    },
+    sitemap_xml: {
+      exists: byId.ai_crawler_protocol?.description?.includes("sitemap") || false,
+      discovered_urls: [],
+    },
+    search_index: {
+      indexed: byId.search_engine_indexing?.score > 0,
+      summary: byId.search_engine_indexing?.description,
+    },
+    rendering: {
+      render_mode: byId.csr_ssr_detection?.score >= 80 ? "SSR/SSG" : "--",
+      summary: byId.csr_ssr_detection?.description,
+    },
+  };
 }
 
 function escapeHtml(value) {

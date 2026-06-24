@@ -19,7 +19,7 @@ import (
 const defaultRenderTimeout = 40 * time.Second
 
 func CompareRendering(ctx context.Context, guard SSRFGuard, target *url.URL, userAgent string) model.RenderingComparison {
-	// 使用真实浏览器分别抓取 JS 开启/禁用后的 DOM，用于判断纯 CSR 风险。
+	// chromedp分别抓取 JS 开启/禁用后的 DOM，用于判断纯 CSR 风险。
 	result := model.RenderingComparison{}
 	if target == nil {
 		result.Error = "URL 为空"
@@ -42,6 +42,7 @@ func CompareRendering(ctx context.Context, guard SSRFGuard, target *url.URL, use
 		return result
 	}
 	result.JSDisabled = disabled
+	// 保留率越低，说明页面内容越依赖 JS 注入；不执行 JS 的 crawler 看到的正文越少。
 	result.HTMLRetentionRatio = ratio(disabled.HTMLBytes, enabled.HTMLBytes)
 	result.TextRetentionRatio = ratio(disabled.TextBytes, enabled.TextBytes)
 	return result
@@ -72,6 +73,7 @@ func renderSnapshot(ctx context.Context, guard SSRFGuard, target *url.URL, userA
 	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
 	defer cancelBrowser()
 
+	// 浏览器会请求页面里的图片、脚本、接口等子资源；逐个校验，避免页面诱导访问内网地址。
 	chromedp.ListenTarget(browserCtx, func(event any) {
 		request, ok := event.(*fetch.EventRequestPaused)
 		if !ok || request.Request == nil {
@@ -83,11 +85,14 @@ func renderSnapshot(ctx context.Context, guard SSRFGuard, target *url.URL, userA
 	var html string
 	var finalURL string
 	tasks := chromedp.Tasks{
+		// 开启请求拦截后，每个浏览器网络请求都会先进入 handlePausedRequest 做 SSRF 校验。
 		fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}),
+		// 同一套流程分别跑 JS 开启和禁用，用差值判断页面是否过度依赖客户端渲染。
 		emulation.SetScriptExecutionDisabled(disableJS),
 		navigateWithoutLoadWait(target.String()),
 		chromedp.WaitReady("html", chromedp.ByQuery),
-		chromedp.Sleep(2 * time.Second),
+		// 给 CSR 页面一个短暂执行窗口；时间过长会让慢接口影响整体扫描耗时。
+		chromedp.Sleep(3 * time.Second),
 		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
 		chromedp.Location(&finalURL),
 	}
@@ -128,6 +133,7 @@ func handlePausedRequest(ctx context.Context, guard SSRFGuard, event *fetch.Even
 	}
 
 	if parsed.Scheme == "http" || parsed.Scheme == "https" {
+		// 子资源也必须通过 SSRF 防护，不能只校验入口 URL。
 		if err := guard.Validate(ctx, parsed); err != nil {
 			_ = chromedp.Run(ctx, fetch.FailRequest(event.RequestID, network.ErrorReasonBlockedByClient))
 			return

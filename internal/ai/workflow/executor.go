@@ -65,6 +65,7 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 
 	//对比 JS 开启和禁用后的页面渲染结果
 	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
+	//提取结构化信息
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）和渲染能力分析
@@ -165,8 +166,8 @@ func comparableURLKey(raw string) string {
 	return parsed.String()
 }
 
+// 对成功抓取的页面做 HTML 抽取 结构化
 func extractPages(pages []model.FetchedPage) []model.PageExtract {
-	// 对成功抓取的页面做 HTML 抽取。
 	extracts := make([]model.PageExtract, 0, len(pages))
 	for _, page := range pages {
 		if page.Body == "" || page.Error != "" {

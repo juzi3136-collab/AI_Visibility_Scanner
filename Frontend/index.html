@@ -44,7 +44,7 @@
 
             <form id="scanForm" class="scan-form">
               <label>
-                <span>Website URL</span>
+                <span>官网地址</span>
                 <input
                   id="websiteUrl"
                   name="website_url"
@@ -56,7 +56,7 @@
               </label>
 
               <label>
-                <span>Company Name</span>
+                <span>公司/品牌名称</span>
                 <input
                   id="companyName"
                   name="company_name"
@@ -67,12 +67,12 @@
               </label>
 
               <label>
-                <span>Max Pages</span>
+                <span>最多抓取页面数</span>
                 <input id="maxPages" name="max_pages" type="number" min="1" max="50" value="10" />
               </label>
 
               <label>
-                <span>Backend API URL</span>
+                <span>后端 API 地址</span>
                 <input id="apiBaseUrl" name="api_base_url" type="text" value="http://localhost:8080/api" />
               </label>
 
@@ -116,7 +116,7 @@
 
           <div class="loading-strip" id="loadingStrip" hidden>
             <span></span>
-            <p>正在扫描网站，抓取页面并等待 LLM 审计结果...</p>
+            <p>正在扫描网站，抓取页面并等待 AI 审计结果...</p>
           </div>
 
           <div class="error-box" id="errorBox" hidden></div>
@@ -125,7 +125,7 @@
             <section class="score-card">
               <div class="score-ring" id="scoreRing" style="--score: 0">
                 <strong id="overallScore">--</strong>
-                <span id="overallGrade">Grade</span>
+                <span id="overallGrade">等级</span>
               </div>
               <div class="score-copy">
                 <h3 id="visibilityLevel">AI 可见性水平</h3>
@@ -135,17 +135,17 @@
 
             <section class="metric-strip" id="metricStrip">
               <article>
-                <span>AI Crawlability</span>
+                <span>AI 抓取友好度</span>
                 <strong>--</strong>
                 <p>等待评分</p>
               </article>
               <article>
-                <span>AI Readability</span>
+                <span>AI 可读性</span>
                 <strong>--</strong>
                 <p>等待评分</p>
               </article>
               <article>
-                <span>Content Quality</span>
+                <span>内容质量</span>
                 <strong>--</strong>
                 <p>等待评分</p>
               </article>
@@ -153,10 +153,9 @@
           </div>
 
           <nav class="tabs" aria-label="报告视图">
-            <button class="tab-button is-active" data-tab="overview" type="button">Overview</button>
-            <button class="tab-button" data-tab="diagnostics" type="button">Diagnostics</button>
-            <button class="tab-button" data-tab="recommendations" type="button">Recommendations</button>
-            <button class="tab-button" data-tab="pages" type="button">Pages</button>
+            <button class="tab-button is-active" data-tab="overview" type="button">总览</button>
+            <button class="tab-button" data-tab="diagnostics" type="button">诊断项</button>
+            <button class="tab-button" data-tab="recommendations" type="button">优化建议</button>
           </nav>
 
           <div class="tab-content is-active" id="tab-overview">
@@ -185,26 +184,26 @@
             <section class="panel checks-panel">
               <div class="section-title">
                 <h2>技术检查</h2>
-                <span>structured facts</span>
+                <span>结构化检查</span>
               </div>
               <div class="checks-grid" id="technicalChecks">
                 <article>
-                  <span>Robots</span>
+                  <span>爬虫协议</span>
                   <strong>--</strong>
                   <p>AI crawler 协议状态</p>
                 </article>
                 <article>
-                  <span>Sitemap</span>
+                  <span>站点地图</span>
                   <strong>--</strong>
                   <p>站点地图发现状态</p>
                 </article>
                 <article>
-                  <span>Search Index</span>
+                  <span>搜索收录</span>
                   <strong>--</strong>
                   <p>Kimi web-search 收录信号</p>
                 </article>
                 <article>
-                  <span>Rendering</span>
+                  <span>渲染方式</span>
                   <strong>--</strong>
                   <p>CSR / SSR 静态判断</p>
                 </article>
@@ -232,33 +231,6 @@
               </div>
               <div class="recommendation-list" id="recommendationList">
                 <div class="empty-state">暂无建议数据</div>
-              </div>
-            </section>
-          </div>
-
-          <div class="tab-content" id="tab-pages">
-            <section class="panel table-panel">
-              <div class="section-title">
-                <h2>页面分析</h2>
-                <span id="pageCount">0</span>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>URL</th>
-                      <th>状态</th>
-                      <th>渲染</th>
-                      <th>词数</th>
-                      <th>Schema</th>
-                    </tr>
-                  </thead>
-                  <tbody id="pageTableBody">
-                    <tr>
-                      <td colspan="5">暂无页面数据</td>
-                    </tr>
-                  </tbody>
-                </table>
               </div>
             </section>
           </div>

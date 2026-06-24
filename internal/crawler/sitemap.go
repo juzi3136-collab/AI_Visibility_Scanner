@@ -22,6 +22,7 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 		candidates = append(candidates, sitemapURL.String())
 	}
 
+	var lastResult model.SitemapResult
 	for _, candidate := range candidates {
 		// sitemap 地址可能来自 robots.txt，先去掉空格并确认它是一个有效 URL
 		parsed, err := url.Parse(strings.TrimSpace(candidate))
@@ -42,8 +43,16 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 			result.DiscoveredURLs = parseSitemapURLs(page.Body)
 			return result
 		}
+		lastResult = result
 	}
-	//1111
+
+	if lastResult.URL != "" {
+		if lastResult.Error == "" {
+			lastResult.Error = "未找到 sitemap.xml 或 sitemap.xml 不可读"
+		}
+		return lastResult
+	}
+
 	return model.SitemapResult{
 		URL:    firstString(candidates),
 		Exists: false,

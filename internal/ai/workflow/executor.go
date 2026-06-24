@@ -40,15 +40,17 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	scanCtx.Domain = site.Hostname()
 	scanCtx.Report = model.NewReport(scanCtx)
 
-	//抓取robot.txt 生成Robot_Report
+	//抓取 robots.txt，先保留协议规则和 sitemap 声明。
 	scanCtx.Robots = crawler.FetchRobots(ctx, e.Fetcher, site)
+
+	//读取 sitemap，作为 robots 协议报告中的页面发现补充证据。
+	scanCtx.Sitemap = crawler.FetchSitemap(ctx, e.Fetcher, site, scanCtx.Robots)
+
+	//生成 robots + sitemap 协议报告。
 	crawlabilityReports := []model.ReportItem{
-		checker.AnalyzeAICrawlerProtocol(scanCtx.Robots),
+		checker.AnalyzeAICrawlerProtocol(scanCtx.Robots, scanCtx.Sitemap),
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
-
-	//读取 sitemap
-	scanCtx.Sitemap = crawler.FetchSitemap(ctx, e.Fetcher, site, scanCtx.Robots)
 
 	//页面抓取入口：首页单独抓取，其他页面统一抓取，后续分析直接复用抓取结果。
 	homepageURL := *site

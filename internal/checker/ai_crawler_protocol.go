@@ -1,14 +1,21 @@
 package checker
 
-import "AI_Visibility_Scanner/internal/model"
+import (
+	"fmt"
+	"sort"
+	"strings"
 
-func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportItem {
+	"AI_Visibility_Scanner/internal/model"
+)
+
+func AnalyzeAICrawlerProtocol(robots model.RobotsResult, sitemap model.SitemapResult) model.ReportItem {
 	var blocked []string
 	for agent, agentStatus := range robots.AIAgents {
 		if agentStatus.Status == "blocked" {
 			blocked = append(blocked, agent)
 		}
 	}
+	sort.Strings(blocked)
 
 	score := 95
 	result := "未发现 robots.txt，默认视为允许主流 AI crawler 读取公开页面。"
@@ -19,12 +26,24 @@ func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportItem {
 		recommendation = "检查 GPTBot、ClaudeBot、Google-Extended、PerplexityBot 等 User-agent 规则，按业务需要开放核心公开页面。"
 	} else if robots.Exists && len(blocked) > 0 {
 		score = 60
-		result = "robots.txt 中部分主流 AI crawler 被限制读取。"
+		result = fmt.Sprintf("robots.txt 中部分主流 AI crawler 被限制读取，受限对象包括：%s。", strings.Join(blocked, "、"))
 		recommendation = "确认被禁止的 AI crawler 是否符合预期；若希望提升 AI 可见性，建议开放核心内容页并保留敏感路径限制。"
 	} else if robots.Exists {
 		result = "robots.txt 可访问，主流 AI crawler 未被明确禁止读取公开页面。"
 		recommendation = "保持 robots.txt 中 AI crawler 规则清晰，并同步声明 sitemap。"
 	}
+	if !sitemap.Exists && score > 75 {
+		score -= 10
+	}
+
+	result = strings.Join([]string{
+		result,
+		sitemapProtocolSummary(robots, sitemap),
+	}, " ")
+	recommendation = strings.Join([]string{
+		recommendation,
+		sitemapProtocolRecommendation(sitemap),
+	}, " ")
 
 	return model.ReportItem{
 		ID:             "ai_crawler_protocol",
@@ -33,4 +52,53 @@ func AnalyzeAICrawlerProtocol(robots model.RobotsResult) model.ReportItem {
 		Result:         result,
 		Recommendation: recommendation,
 	}
+}
+
+func sitemapProtocolSummary(robots model.RobotsResult, sitemap model.SitemapResult) string {
+	if sitemap.Exists {
+		return fmt.Sprintf(
+			"Sitemap 可读（%s，%s），已解析出 %d 个候选 URL，可作为 AI crawler 和搜索引擎发现深层页面、内容页与业务详情页的补充入口。",
+			sitemap.URL,
+			httpStatusText(sitemap.StatusCode),
+			len(sitemap.DiscoveredURLs),
+		)
+	}
+
+	if len(robots.Sitemaps) > 0 {
+		return fmt.Sprintf(
+			"robots.txt 已声明 Sitemap，但当前 Sitemap 不可读（%s，%s），页面发现能力会退回到首页链接和常见路径兜底。",
+			sitemap.URL,
+			sitemapFailureText(sitemap),
+		)
+	}
+
+	return fmt.Sprintf(
+		"robots.txt 未声明 Sitemap，系统已按约定尝试默认地址 %s，但该地址不可读（%s）。这不会阻止首页被抓取，但会降低深层页面、内容页和业务详情页被稳定发现的概率。",
+		sitemap.URL,
+		sitemapFailureText(sitemap),
+	)
+}
+
+func sitemapProtocolRecommendation(sitemap model.SitemapResult) string {
+	if sitemap.Exists {
+		return "建议持续维护 sitemap.xml 或 sitemap_index.xml，确保其中包含首页、核心业务页、品牌内容页、文章页和重要详情页；当内容更新频繁时，可按页面类型拆分 sitemap 并保持更新时间准确。"
+	}
+	return "建议在 robots.txt 中明确声明 Sitemap 地址，并确保 sitemap.xml 或 sitemap_index.xml 返回 200 且包含核心公开页面；敏感路径仍可通过 Disallow 控制，但公开内容入口应保持清晰，便于 AI crawler 建立完整页面索引。"
+}
+
+func sitemapFailureText(sitemap model.SitemapResult) string {
+	if sitemap.StatusCode > 0 {
+		return httpStatusText(sitemap.StatusCode)
+	}
+	if sitemap.Error != "" {
+		return sitemap.Error
+	}
+	return "未获得有效响应"
+}
+
+func httpStatusText(statusCode int) string {
+	if statusCode <= 0 {
+		return "无 HTTP 状态码"
+	}
+	return fmt.Sprintf("HTTP %d", statusCode)
 }

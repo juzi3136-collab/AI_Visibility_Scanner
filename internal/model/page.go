@@ -31,12 +31,12 @@ type RobotAgentStatus struct {
 }
 
 type SitemapResult struct {
-	URL            string              `json:"url"`                       // 汇总用 sitemap URL
-	Exists         bool                `json:"exists"`                    // 是否至少有一个 sitemap 可读
-	StatusCode     int                 `json:"status_code,omitempty"`     // 汇总用 HTTP 状态码
-	DiscoveredURLs []string            `json:"discovered_urls,omitempty"` // 所有可读 sitemap 中的 URL
-	Items          []SitemapItemResult `json:"items,omitempty"`           // 每个 sitemap 的抓取明细
-	Error          string              `json:"error,omitempty"`           // 汇总抓取错误
+	Exists          bool                `json:"exists"`                    // 是否至少有一个 sitemap 可读
+	TotalCount      int                 `json:"total_count"`               // robot中声明的sitemap
+	AccessibleCount int                 `json:"accessible_count"`          // 实际可访问的 sitemap 数量
+	DiscoveredURLs  []string            `json:"discovered_urls,omitempty"` // 所有可读 sitemap 中的 URL
+	Items           []SitemapItemResult `json:"items,omitempty"`           // 每个 sitemap 的抓取明细
+	Error           string              `json:"error,omitempty"`           // 汇总抓取错误
 }
 
 type SitemapItemResult struct {

@@ -58,31 +58,33 @@ func AnalyzeAICrawlerProtocol(robots model.RobotsResult, sitemap model.SitemapRe
 func sitemapProtocolSummary(robots model.RobotsResult, sitemap model.SitemapResult) string {
 	totalSitemaps := sitemapAttemptCount(robots, sitemap)
 	accessibleSitemaps := sitemapAccessibleCount(sitemap)
+	firstAccessible := firstAccessibleSitemapItem(sitemap)
+	lastAttempt := lastSitemapItem(sitemap)
 
 	if sitemap.Exists {
 		return fmt.Sprintf(
-			"Sitemap 可读：共尝试 %d 个 sitemap URL，实际可访问 %d 个；首个可读地址为 %s（%s），合计解析出 %d 个候选 URL，可作为 AI crawler 和搜索引擎发现深层页面、内容页与业务详情页的补充入口。",
+			"Sitemap 可读：robot中声明了 %d 个 sitemap URL，实际可访问 %d 个；首个可读地址为 %s（%s），合计解析出 %d 个候选 URL，可作为 AI crawler 和搜索引擎发现深层页面、内容页与业务详情页的补充入口。",
 			totalSitemaps,
 			accessibleSitemaps,
-			sitemap.URL,
-			httpStatusText(sitemap.StatusCode),
+			firstAccessible.URL,
+			httpStatusText(firstAccessible.StatusCode),
 			len(sitemap.DiscoveredURLs),
 		)
 	}
 
 	if len(robots.Sitemaps) > 0 {
 		return fmt.Sprintf(
-			"robots.txt 已声明 Sitemap，系统共尝试 %d 个 sitemap URL，实际可访问 0 个；最后确认地址为 %s（%s），页面发现能力会退回到首页链接和常见路径兜底。",
+			"robots.txt 已声明 Sitemap，robot中声明了 %d 个 sitemap URL，实际可访问 0 个；最后确认地址为 %s（%s），页面发现能力会退回到首页链接和常见路径兜底。",
 			totalSitemaps,
-			sitemap.URL,
-			sitemapFailureText(sitemap),
+			lastAttempt.URL,
+			sitemapItemFailureText(lastAttempt, sitemap),
 		)
 	}
 
 	return fmt.Sprintf(
 		"robots.txt 未声明 Sitemap，系统已按约定尝试默认地址 %s，但该地址不可读（%s）；共尝试 %d 个 sitemap URL，实际可访问 0 个。这不会阻止首页被抓取，但会降低深层页面、内容页和业务详情页被稳定发现的概率。",
-		sitemap.URL,
-		sitemapFailureText(sitemap),
+		lastAttempt.URL,
+		sitemapItemFailureText(lastAttempt, sitemap),
 		totalSitemaps,
 	)
 }
@@ -94,9 +96,12 @@ func sitemapProtocolRecommendation(sitemap model.SitemapResult) string {
 	return "建议在 robots.txt 中明确声明 Sitemap 地址，并确保 sitemap.xml 或 sitemap_index.xml 返回 200 且包含核心公开页面；敏感路径仍可通过 Disallow 控制，但公开内容入口应保持清晰，便于 AI crawler 建立完整页面索引。"
 }
 
-func sitemapFailureText(sitemap model.SitemapResult) string {
-	if sitemap.StatusCode > 0 {
-		return httpStatusText(sitemap.StatusCode)
+func sitemapItemFailureText(item model.SitemapItemResult, sitemap model.SitemapResult) string {
+	if item.StatusCode > 0 {
+		return httpStatusText(item.StatusCode)
+	}
+	if item.Error != "" {
+		return item.Error
 	}
 	if sitemap.Error != "" {
 		return sitemap.Error
@@ -105,19 +110,22 @@ func sitemapFailureText(sitemap model.SitemapResult) string {
 }
 
 func sitemapAttemptCount(robots model.RobotsResult, sitemap model.SitemapResult) int {
+	if sitemap.TotalCount > 0 {
+		return sitemap.TotalCount
+	}
 	if len(sitemap.Items) > 0 {
 		return len(sitemap.Items)
 	}
 	if len(robots.Sitemaps) > 0 {
 		return len(robots.Sitemaps)
 	}
-	if sitemap.URL != "" {
-		return 1
-	}
 	return 0
 }
 
 func sitemapAccessibleCount(sitemap model.SitemapResult) int {
+	if sitemap.AccessibleCount > 0 {
+		return sitemap.AccessibleCount
+	}
 	if len(sitemap.Items) == 0 {
 		if sitemap.Exists {
 			return 1
@@ -131,6 +139,22 @@ func sitemapAccessibleCount(sitemap model.SitemapResult) int {
 		}
 	}
 	return count
+}
+
+func firstAccessibleSitemapItem(sitemap model.SitemapResult) model.SitemapItemResult {
+	for _, item := range sitemap.Items {
+		if item.Exists {
+			return item
+		}
+	}
+	return model.SitemapItemResult{}
+}
+
+func lastSitemapItem(sitemap model.SitemapResult) model.SitemapItemResult {
+	if len(sitemap.Items) == 0 {
+		return model.SitemapItemResult{}
+	}
+	return sitemap.Items[len(sitemap.Items)-1]
 }
 
 func httpStatusText(statusCode int) string {

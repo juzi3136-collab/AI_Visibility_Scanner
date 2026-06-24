@@ -22,7 +22,9 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 		candidates = append(candidates, sitemapURL.String())
 	}
 
-	result := model.SitemapResult{URL: firstString(candidates)}
+	candidates = expandSitemapIndexes(ctx, fetcher, candidates) // 如果遇到 sitemapindex，自动展开其中引用的子 sitemap
+
+	result := model.SitemapResult{TotalCount: len(candidates)}
 	seenURLs := map[string]bool{}
 	for _, candidate := range candidates {
 		// sitemap 地址可能来自 robots.txt，先去掉空格并确认它是一个有效 URL
@@ -45,11 +47,8 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 		if page.StatusCode >= 200 && page.StatusCode < 300 && strings.TrimSpace(page.Body) != "" {
 			item.Exists = true
 			item.DiscoveredURLs = parseSitemapURLs(page.Body)
-			if !result.Exists {
-				result.URL = item.URL
-				result.StatusCode = item.StatusCode
-			}
 			result.Exists = true
+			result.AccessibleCount++
 			for _, discoveredURL := range item.DiscoveredURLs {
 				discoveredURL = strings.TrimSpace(discoveredURL)
 				if discoveredURL == "" || seenURLs[discoveredURL] {
@@ -62,11 +61,6 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 			item.Error = "未找到 sitemap.xml 或 sitemap.xml 不可读"
 		}
 
-		if !result.Exists {
-			result.URL = item.URL
-			result.StatusCode = item.StatusCode
-			result.Error = item.Error
-		}
 		result.Items = append(result.Items, item)
 	}
 
@@ -81,6 +75,34 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 	return result
 }
 
+func expandSitemapIndexes(ctx context.Context, fetcher *Fetcher, candidates []string) []string {
+	expanded := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		raw := strings.TrimSpace(candidate)
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Hostname() == "" {
+			expanded = append(expanded, raw)
+			continue
+		}
+
+		page := fetcher.Fetch(ctx, parsed)
+		if page.Error != "" || page.StatusCode < 200 || page.StatusCode >= 300 || strings.TrimSpace(page.Body) == "" {
+			expanded = append(expanded, raw)
+			continue
+		}
+
+		sitemap := parseSitemap(page.Body)
+		if len(sitemap.SitemapURLs) == 0 {
+			expanded = append(expanded, raw)
+			continue
+		}
+		for _, sitemapURL := range sitemap.SitemapURLs {
+			expanded = append(expanded, resolveURL(parsed, sitemapURL))
+		}
+	}
+	return uniqueStrings(expanded)
+}
+
 // sitemapURLSet 同时兼容两种 sitemap XML：
 // 1. urlset：直接列出页面 URL。
 // 2. sitemapindex：列出其他 sitemap 文件 URL。
@@ -93,30 +115,61 @@ type sitemapURLSet struct {
 	} `xml:"sitemap"`
 }
 
+type parsedSitemap struct {
+	PageURLs    []string
+	SitemapURLs []string
+}
+
 func parseSitemapURLs(body string) []string {
+	return parseSitemap(body).PageURLs
+}
+
+func parseSitemap(body string) parsedSitemap {
 	var parsed sitemapURLSet
 	if err := xml.Unmarshal([]byte(body), &parsed); err != nil {
-		return nil
+		return parsedSitemap{}
 	}
-	urls := make([]string, 0, len(parsed.URLs)+len(parsed.Sitemaps))
+	result := parsedSitemap{
+		PageURLs:    make([]string, 0, len(parsed.URLs)),
+		SitemapURLs: make([]string, 0, len(parsed.Sitemaps)),
+	}
 
 	for _, item := range parsed.URLs {
 		if loc := strings.TrimSpace(item.Loc); loc != "" {
-			urls = append(urls, loc)
+			result.PageURLs = append(result.PageURLs, loc)
 		}
 	}
 
 	for _, item := range parsed.Sitemaps {
 		if loc := strings.TrimSpace(item.Loc); loc != "" {
-			urls = append(urls, loc)
+			result.SitemapURLs = append(result.SitemapURLs, loc)
 		}
 	}
-	return urls
+	return result
 }
 
-func firstString(values []string) string {
-	if len(values) == 0 {
+func uniqueStrings(values []string) []string {
+	seen := map[string]bool{}
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		unique = append(unique, value)
+	}
+	return unique
+}
+
+func resolveURL(base *url.URL, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return ""
 	}
-	return values[0]
+	parsed, err := base.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return parsed.String()
 }

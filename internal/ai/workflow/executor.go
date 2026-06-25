@@ -65,7 +65,9 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 
 	//对比 JS 开启和禁用后的页面渲染结果
 	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
-	//提取结构化信息
+	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, checker.AnalyzeRendering(scanCtx.Rendering))
+
+	//正则 结构化
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）和渲染能力分析
@@ -76,7 +78,6 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 			WebSearch:           llmClient,
 			WebSearchConfigured: llmConfigured,
 		}),
-		checker.AnalyzeRendering(scanCtx.Rendering),
 	)
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
@@ -175,6 +176,8 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 		}
 		extracts = append(extracts, crawler.ExtractPage(page))
 	}
+	//log.Println("%#v\n", extracts)
+	//log.Println("%d", len(extracts))
 	return extracts
 }
 
@@ -201,7 +204,6 @@ func (e Executor) newLLMClient() (evaluator.Client, bool) {
 	if !e.llmConfigured() {
 		return evaluator.Client{}, false
 	}
-	// evaluator.Client 同时支持普通 JSON 生成和 Kimi web-search。
 	return evaluator.NewClient(evaluator.ClientOptions{
 		APIKey:  e.LLMAPIKey,
 		BaseURL: e.LLMBaseURL,

@@ -16,7 +16,12 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const defaultRenderTimeout = 40 * time.Second
+const (
+	defaultRenderTimeout     = 40 * time.Second
+	renderNavigationAttempts = 2
+	renderNavigationBackoff  = 800 * time.Millisecond
+	defaultBrowserUserAgent  = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
 
 func CompareRendering(ctx context.Context, guard SSRFGuard, target *url.URL, userAgent string) model.RenderingComparison {
 	// chromedp分别抓取 JS 开启/禁用后的 DOM，用于判断纯 CSR 风险。
@@ -65,7 +70,7 @@ func renderSnapshot(ctx context.Context, guard SSRFGuard, target *url.URL, userA
 		chromedp.DisableGPU,
 		chromedp.Flag("disable-background-networking", true),
 		chromedp.Flag("disable-sync", true),
-		chromedp.UserAgent(userAgent),
+		chromedp.UserAgent(browserUserAgent(userAgent)),
 	)
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(timeoutCtx, opts...)
 	defer cancelAlloc()
@@ -113,15 +118,56 @@ func renderSnapshot(ctx context.Context, guard SSRFGuard, target *url.URL, userA
 func navigateWithoutLoadWait(rawURL string) chromedp.Action {
 	// page.Navigate 只发起导航，不等待整页 load，避免被慢资源或长连接拖到超时。
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		_, _, errorText, _, err := page.Navigate(rawURL).Do(ctx)
-		if err != nil {
-			return err
+		var lastErr error
+		for attempt := 0; attempt < renderNavigationAttempts; attempt++ {
+			_, _, errorText, _, err := page.Navigate(rawURL).Do(ctx)
+			if err != nil {
+				lastErr = err
+			} else if errorText != "" {
+				lastErr = fmt.Errorf("page load error %s", errorText)
+			} else {
+				return nil
+			}
+
+			if !retryableNavigationError(lastErr) || attempt == renderNavigationAttempts-1 {
+				return lastErr
+			}
+			if err := sleepWithContext(ctx, renderNavigationBackoff); err != nil {
+				return err
+			}
 		}
-		if errorText != "" {
-			return fmt.Errorf("page load error %s", errorText)
-		}
-		return nil
+		return lastErr
 	})
+}
+
+func browserUserAgent(userAgent string) string {
+	// chromedp 是真实浏览器抓取，使用非浏览器 UA 容易被 CDN/WAF 当成异常客户端关闭连接。
+	if strings.Contains(userAgent, "Mozilla/") && strings.Contains(userAgent, "Chrome/") {
+		return userAgent
+	}
+	return defaultBrowserUserAgent
+}
+
+func retryableNavigationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	return strings.Contains(message, "net::ERR_CONNECTION_CLOSED") ||
+		strings.Contains(message, "net::ERR_CONNECTION_RESET") ||
+		strings.Contains(message, "net::ERR_EMPTY_RESPONSE") ||
+		strings.Contains(message, "net::ERR_ABORTED")
+}
+
+func sleepWithContext(ctx context.Context, duration time.Duration) error {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func handlePausedRequest(ctx context.Context, guard SSRFGuard, event *fetch.EventRequestPaused) {

@@ -8,7 +8,6 @@ import (
 
 var hrefPattern = regexp.MustCompile(`(?i)<a\s+[^>]*href=["']([^"']+)["']`)
 
-// 常见官网路径仅作为扫描器兜底探测入口，不代表 AI crawler 的标准发现行为。
 var commonPaths = []string{
 	"/",
 	"/about",
@@ -31,7 +30,6 @@ var commonPaths = []string{
 
 func DiscoverPages(site *url.URL, sitemapPageURLs []string, homepageHTML string, maxPages int) []string {
 	// 优先合并 crawler 可自然发现的页面：官网首页、sitemap 页面和首页链接。
-	// 常见路径只在真实来源不足时兜底补样本，避免高估 AI crawler 的自然发现能力。
 	if maxPages <= 0 {
 		maxPages = 30
 	}

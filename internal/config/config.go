@@ -8,16 +8,14 @@ import (
 )
 
 type Config struct {
-	LLMAPIKey  string        // LLM API 密钥
-	LLMBaseURL string        // LLM 地址
-	LLMModel   string        // LLM 模型名
-	LLMTimeout time.Duration // LLM 请求超时时间
+	LLMAPIKey  string
+	LLMBaseURL string
+	LLMModel   string
+	LLMTimeout time.Duration
 }
 
 func Load() Config {
-	// 从环境变量读取正式运行配置。
-	//llmAPIKey := os.Getenv("KIMI_API_KEY")
-	llmAPIKey := "sk-7NQ5YztIYsyENFqQCgT2KfcLPfpxC1QfUVrU8wcgWtG8qahz"
+	llmAPIKey := os.Getenv("KIMI_API_KEY")
 	return Config{
 		LLMAPIKey:  llmAPIKey,
 		LLMBaseURL: "https://api.moonshot.cn/v1",

@@ -25,6 +25,7 @@ func ExtractPage(page model.FetchedPage) model.PageExtract {
 	return extract
 }
 
+// 11
 func parseHTMLExtract(body string) model.PageExtract {
 	extract := emptyPageExtract()
 	if strings.TrimSpace(body) == "" {

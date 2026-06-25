@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"time"
 
@@ -81,26 +80,23 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 		}),
 	)
 
-	//可读性分析：Schema、语义化 HTML、TDK 匹配度
-	tdkReport := checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
+	//可读性分析：Schema、语义化 HTML。TDK 匹配度完全交给 LLM 语义判断。
 	readabilityReports := []model.ReportItem{
 		checker.AnalyzeSchemaOrg(scanCtx.PageExtracts),
 		checker.AnalyzeSemanticHTML(scanCtx.PageExtracts),
-		tdkReport,
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupReadability, readabilityReports...)
 
-	//内容质量分析：问答密度、品牌产品共现、内容中心
+	//内容质量分析
 	cooccurrenceReport := checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
 	contentReports := []model.ReportItem{
-		checker.AnalyzeQADensity(scanCtx.PageExtracts),
 		cooccurrenceReport,
 		checker.AnalyzeContentHub(scanCtx.PageExtracts, scanCtx.DiscoveredURLs),
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
 	//使用 LLM 复核语义类报告
-	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{tdkReport, cooccurrenceReport})
+	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{cooccurrenceReport})
 	if err != nil {
 		return err
 	}
@@ -109,6 +105,8 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 		switch item.ID {
 		case "tdk_alignment":
 			scanCtx.Report.AppendGroup(model.ReportGroupReadability, item)
+		case "qa_format_density":
+			scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, item)
 		case "brand_product_cooccurrence":
 			scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, item)
 		}
@@ -176,8 +174,6 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 		}
 		extracts = append(extracts, crawler.ExtractPage(page))
 	}
-	log.Println("%#v\n", extracts)
-	log.Println("%d", len(extracts))
 	return extracts
 }
 

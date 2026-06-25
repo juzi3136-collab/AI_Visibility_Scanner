@@ -47,19 +47,28 @@ type SitemapItemResult struct {
 	Error          string   `json:"error,omitempty"`           // 当前 sitemap 抓取错误
 }
 
+type FAQPair struct {
+	Question      string `json:"question"`
+	Answer        string `json:"answer"`
+	Source        string `json:"source"`
+	VisibleInBody bool   `json:"visible_in_body"`
+}
+
 type PageExtract struct {
-	URL               string         `json:"url"`                           // 页面 URL
-	Title             string         `json:"title,omitempty"`               // title
-	MetaDescription   string         `json:"meta_description,omitempty"`    // meta description
-	MetaKeywords      string         `json:"meta_keywords,omitempty"`       // meta keywords
-	H1                []string       `json:"h1,omitempty"`                  // H1 标题
-	H2                []string       `json:"h2,omitempty"`                  // H2 标题
-	BodyText          string         `json:"-"`                             // 可见正文
-	SemanticTagCounts map[string]int `json:"semantic_tag_counts,omitempty"` // 语义标签计数
-	JSONLDBlocks      []string       `json:"-"`                             // JSON-LD 原文
-	SchemaTypes       []string       `json:"schema_types,omitempty"`        // Schema 类型
-	MicrodataTypes    []string       `json:"microdata_types,omitempty"`     // Microdata 类型
-	RDFaTypes         []string       `json:"rdfa_types,omitempty"`          // RDFa 类型
+	URL                string         `json:"url"`                            // 页面 URL
+	Title              string         `json:"title,omitempty"`                // title
+	MetaDescription    string         `json:"meta_description,omitempty"`     // meta description
+	MetaKeywords       string         `json:"meta_keywords,omitempty"`        // meta keywords
+	H1                 []string       `json:"h1,omitempty"`                   // H1 标题
+	H2                 []string       `json:"h2,omitempty"`                   // H2 标题
+	BodyText           string         `json:"-"`                              // 可见正文
+	SemanticTagCounts  map[string]int `json:"semantic_tag_counts,omitempty"`  // 语义标签计数
+	JSONLDBlocks       []string       `json:"-"`                              // JSON-LD 原文
+	SchemaTypes        []string       `json:"schema_types,omitempty"`         // Schema 类型
+	MicrodataTypes     []string       `json:"microdata_types,omitempty"`      // Microdata 类型
+	RDFaTypes          []string       `json:"rdfa_types,omitempty"`           // RDFa 类型
+	FAQPairs           []FAQPair      `json:"faq_pairs,omitempty"`            // FAQ 问答对证据
+	QAEvidenceSnippets []string       `json:"qa_evidence_snippets,omitempty"` // FAQ/问答证据片段
 }
 
 type RenderingSnapshot struct {

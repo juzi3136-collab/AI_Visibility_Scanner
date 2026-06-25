@@ -48,6 +48,10 @@ func parseHTMLExtract(body string) model.PageExtract {
 	// 正文文本在遍历时只做追加，结束后统一压缩空白，避免每个文本节点都重复清洗。
 	acc.extract.BodyText = cleanText(acc.textBuilder.String())
 	acc.extract.SchemaTypes = schemaTypesFromJSONLD(acc.extract.JSONLDBlocks)
+	acc.extract.FAQPairs = faqPairsFromJSONLD(acc.extract.JSONLDBlocks)
+	acc.extract.FAQPairs = append(acc.extract.FAQPairs, faqPairsFromDetails(doc)...)
+	acc.extract.FAQPairs = uniqueFAQPairs(markFAQVisibility(acc.extract.FAQPairs, acc.extract.BodyText))
+	acc.extract.QAEvidenceSnippets = qaEvidenceSnippets(acc.extract.FAQPairs)
 	return acc.extract
 }
 
@@ -311,4 +315,250 @@ func addSchemaType(data any, seen map[string]bool, values *[]string) {
 			addSchemaType(item, seen, values)
 		}
 	}
+}
+
+func faqPairsFromJSONLD(blocks []string) []model.FAQPair {
+	var pairs []model.FAQPair
+	for _, block := range blocks {
+		var data any
+		if err := json.Unmarshal([]byte(block), &data); err != nil {
+			continue
+		}
+		collectJSONLDFAQPairs(data, &pairs)
+	}
+	return uniqueFAQPairs(pairs)
+}
+
+func collectJSONLDFAQPairs(data any, pairs *[]model.FAQPair) {
+	switch value := data.(type) {
+	case map[string]any:
+		if jsonLDTypeMatches(value["@type"], "Question") {
+			if pair, ok := faqPairFromJSONLDQuestion(value); ok {
+				*pairs = append(*pairs, pair)
+			}
+		}
+		for _, item := range value {
+			collectJSONLDFAQPairs(item, pairs)
+		}
+	case []any:
+		for _, item := range value {
+			collectJSONLDFAQPairs(item, pairs)
+		}
+	}
+}
+
+func faqPairFromJSONLDQuestion(question map[string]any) (model.FAQPair, bool) {
+	name := cleanText(jsonLDString(question["name"]))
+	answer := cleanText(jsonLDAnswerText(question["acceptedAnswer"]))
+	if name == "" || answer == "" {
+		return model.FAQPair{}, false
+	}
+	return model.FAQPair{
+		Question: name,
+		Answer:   answer,
+		Source:   "jsonld",
+	}, true
+}
+
+func jsonLDAnswerText(data any) string {
+	switch value := data.(type) {
+	case map[string]any:
+		if text := jsonLDString(value["text"]); text != "" {
+			return text
+		}
+		return jsonLDString(value["name"])
+	case []any:
+		var values []string
+		for _, item := range value {
+			if text := jsonLDAnswerText(item); strings.TrimSpace(text) != "" {
+				values = append(values, text)
+			}
+		}
+		return strings.Join(values, " ")
+	case string:
+		return value
+	default:
+		return ""
+	}
+}
+
+func jsonLDString(data any) string {
+	switch value := data.(type) {
+	case string:
+		return value
+	case []any:
+		var values []string
+		for _, item := range value {
+			if text := jsonLDString(item); strings.TrimSpace(text) != "" {
+				values = append(values, text)
+			}
+		}
+		return strings.Join(values, " ")
+	default:
+		return ""
+	}
+}
+
+func jsonLDTypeMatches(data any, target string) bool {
+	switch value := data.(type) {
+	case string:
+		return schemaTypeName(value) == target
+	case []any:
+		for _, item := range value {
+			if jsonLDTypeMatches(item, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func schemaTypeName(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.TrimPrefix(value, "schema:")
+	value = strings.TrimSuffix(value, "/")
+	if idx := strings.LastIndex(value, "/"); idx >= 0 {
+		value = value[idx+1:]
+	}
+	if idx := strings.LastIndex(value, "#"); idx >= 0 {
+		value = value[idx+1:]
+	}
+	return strings.TrimSpace(value)
+}
+
+func faqPairsFromDetails(doc *html.Node) []model.FAQPair {
+	var pairs []model.FAQPair
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node == nil {
+			return
+		}
+		if node.Type == html.ElementNode && strings.EqualFold(node.Data, "details") {
+			if pair, ok := faqPairFromDetailsNode(node); ok {
+				pairs = append(pairs, pair)
+			}
+		}
+		for c := node.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return uniqueFAQPairs(pairs)
+}
+
+func faqPairFromDetailsNode(details *html.Node) (model.FAQPair, bool) {
+	var summary *html.Node
+	for c := details.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && strings.EqualFold(c.Data, "summary") {
+			summary = c
+			break
+		}
+	}
+	if summary == nil {
+		return model.FAQPair{}, false
+	}
+	question := nodeText(summary, true)
+	answer := detailsAnswerText(details, summary)
+	if question == "" || answer == "" {
+		return model.FAQPair{}, false
+	}
+	return model.FAQPair{
+		Question: question,
+		Answer:   answer,
+		Source:   "details",
+	}, true
+}
+
+func detailsAnswerText(details *html.Node, summary *html.Node) string {
+	var parts []string
+	for c := details.FirstChild; c != nil; c = c.NextSibling {
+		if c == summary {
+			continue
+		}
+		if text := nodeText(c, true); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return cleanText(strings.Join(parts, " "))
+}
+
+func markFAQVisibility(pairs []model.FAQPair, bodyText string) []model.FAQPair {
+	body := normalizeEvidenceText(bodyText)
+	for i := range pairs {
+		question := normalizeEvidenceText(pairs[i].Question)
+		answer := normalizeEvidenceText(answerVisibilitySample(pairs[i].Answer))
+		pairs[i].VisibleInBody = question != "" && answer != "" &&
+			strings.Contains(body, question) &&
+			strings.Contains(body, answer)
+	}
+	return pairs
+}
+
+func answerVisibilitySample(answer string) string {
+	runes := []rune(answer)
+	if len(runes) > 80 {
+		return string(runes[:80])
+	}
+	return answer
+}
+
+func normalizeEvidenceText(text string) string {
+	var builder strings.Builder
+	for _, r := range strings.ToLower(text) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			builder.WriteRune(r)
+		}
+	}
+	return builder.String()
+}
+
+func uniqueFAQPairs(pairs []model.FAQPair) []model.FAQPair {
+	seen := map[string]bool{}
+	results := make([]model.FAQPair, 0, len(pairs))
+	for _, pair := range pairs {
+		pair.Question = cleanText(pair.Question)
+		pair.Answer = cleanText(pair.Answer)
+		pair.Source = strings.TrimSpace(pair.Source)
+		if pair.Question == "" || pair.Answer == "" {
+			continue
+		}
+		key := strings.ToLower(pair.Source) + "\x00" + normalizeEvidenceText(pair.Question) + "\x00" + normalizeEvidenceText(pair.Answer)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		results = append(results, pair)
+	}
+	return results
+}
+
+func qaEvidenceSnippets(pairs []model.FAQPair) []string {
+	const maxSnippets = 5
+	snippets := make([]string, 0, minInt(len(pairs), maxSnippets))
+	for _, pair := range pairs {
+		snippet := cleanText(pair.Question + " " + pair.Answer)
+		if snippet == "" {
+			continue
+		}
+		snippets = append(snippets, truncateRunes(snippet, 260))
+		if len(snippets) >= maxSnippets {
+			break
+		}
+	}
+	return snippets
+}
+
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+func minInt(a int, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

@@ -65,21 +65,27 @@ type semanticTDKEvidence struct {
 }
 
 type semanticQAEvidence struct {
-	PagesScanned      int                      `json:"pages_scanned"`
-	JudgementNote     string                   `json:"judgement_note"`
-	FAQSchemaDetected bool                     `json:"faq_schema_detected"`
-	FAQRelatedPages   []semanticQAPageEvidence `json:"faq_related_pages"`
+	PagesScanned           int                      `json:"pages_scanned"`
+	JudgementNote          string                   `json:"judgement_note"`
+	FAQSchemaDetected      bool                     `json:"faq_schema_detected"`
+	FAQPairCount           int                      `json:"faq_pair_count"`
+	VisibleFAQPairCount    int                      `json:"visible_faq_pair_count"`
+	SchemaFAQPairCount     int                      `json:"schema_faq_pair_count"`
+	SchemaOnlyFAQPairCount int                      `json:"schema_only_faq_pair_count"`
+	FAQRelatedPages        []semanticQAPageEvidence `json:"faq_related_pages"`
 }
 
 type semanticQAPageEvidence struct {
-	URL                   string   `json:"url"`
-	Title                 string   `json:"title,omitempty"`
-	H1                    []string `json:"h1,omitempty"`
-	H2                    []string `json:"h2,omitempty"`
-	SchemaTypes           []string `json:"schema_types,omitempty"`
-	MicrodataTypes        []string `json:"microdata_types,omitempty"`
-	RDFaTypes             []string `json:"rdfa_types,omitempty"`
-	VisibleBodyTextSample string   `json:"visible_body_text_sample,omitempty"`
+	URL                   string          `json:"url"`
+	Title                 string          `json:"title,omitempty"`
+	H1                    []string        `json:"h1,omitempty"`
+	H2                    []string        `json:"h2,omitempty"`
+	SchemaTypes           []string        `json:"schema_types,omitempty"`
+	MicrodataTypes        []string        `json:"microdata_types,omitempty"`
+	RDFaTypes             []string        `json:"rdfa_types,omitempty"`
+	FAQPairs              []model.FAQPair `json:"faq_pairs,omitempty"`
+	QAEvidenceSnippets    []string        `json:"qa_evidence_snippets,omitempty"`
+	VisibleBodyTextSample string          `json:"visible_body_text_sample,omitempty"`
 }
 
 type semanticCooccurrenceEvidence struct {
@@ -162,7 +168,11 @@ func semanticUserPrompt(payloadJSON string) string {
 - result 和 recommendation 使用中文。
 - 只能基于 structured_results 中能看到的信息判断。
 - 如果证据不足，不要强行给高分。
-- QA 判断不能只凭 URL 或单个 FAQ 关键词给高分；需要结合正文样本、标题、Schema 类型和问答语义判断。
+- QA 判断不能只凭 URL 或单个 FAQ 关键词给高分；但如果页面标题/栏目标题明确命中 FAQ、常见问题、问答等意图，并且 qa_evidence.faq_pair_count 或 visible_faq_pair_count 显示已检测到较多成对问答，应认可为较强 QA 结构，分数应偏高。
+- QA 判断优先依据 qa_evidence.faq_pair_count、visible_faq_pair_count、faq_pairs 和 qa_evidence_snippets；当 faq_pair_count 数量较多且 visible_faq_pair_count 占比较高时，即使部分问答只来自结构化数据，也不要因此大幅扣分。
+- 如果检测到 FAQ 标题和多组问答对，result 应重点肯定“已形成 FAQ/问答内容基础”和“问答覆盖数量”；只有当问答数量很少或完全缺少成对问答时，才强调 QA 证据不足。
+- 如果页面只有疑问式 H1/H2，但没有 faq_pairs 或问答片段，应判定为问题导向 Article，而不是真正 FAQ；如果同时存在多组 faq_pairs，则应按真实问答结构评价。
+- result 和 recommendation 面向业务用户表达，不要提及 jsonld、schema_only、visible_in_body、faq_pairs、qa_evidence_snippets 等内部字段名或证据来源字段；可以用“结构化数据”“页面可见问答”“部分问答未在正文中充分展示”等自然语言概括。
 
 输出 JSON schema：
 {
@@ -218,11 +228,23 @@ func semanticTDKEvidenceFor(input SemanticReportInput) semanticTDKEvidence {
 func semanticQAEvidenceFor(input SemanticReportInput) semanticQAEvidence {
 	evidence := semanticQAEvidence{
 		PagesScanned:  len(input.PageExtracts),
-		JudgementNote: "QA 格式密度由 LLM 基于标题、Schema 类型、疑似 FAQ 页面正文样本和通用页面样本直接判断；本地不做规则评分。",
+		JudgementNote: "QA 格式密度由 LLM 基于 FAQ 问答对、可见正文一致性、标题、Schema 类型、疑似 FAQ 页面正文样本和通用页面样本直接判断；本地不做规则评分。",
 	}
 	for _, extract := range input.PageExtracts {
 		if hasFAQSchemaType(extract) {
 			evidence.FAQSchemaDetected = true
+		}
+		evidence.FAQPairCount += len(extract.FAQPairs)
+		for _, pair := range extract.FAQPairs {
+			if pair.VisibleInBody {
+				evidence.VisibleFAQPairCount++
+			}
+			if strings.EqualFold(pair.Source, "jsonld") {
+				evidence.SchemaFAQPairCount++
+				if !pair.VisibleInBody {
+					evidence.SchemaOnlyFAQPairCount++
+				}
+			}
 		}
 		if !isFAQRelatedPage(extract) {
 			continue
@@ -235,6 +257,8 @@ func semanticQAEvidenceFor(input SemanticReportInput) semanticQAEvidence {
 			SchemaTypes:           firstStrings(extract.SchemaTypes, schemaTypeSampleLimit),
 			MicrodataTypes:        firstStrings(extract.MicrodataTypes, schemaTypeSampleLimit),
 			RDFaTypes:             firstStrings(extract.RDFaTypes, schemaTypeSampleLimit),
+			FAQPairs:              firstFAQPairs(extract.FAQPairs, 5),
+			QAEvidenceSnippets:    firstStrings(extract.QAEvidenceSnippets, 5),
 			VisibleBodyTextSample: truncateString(extract.BodyText, qaTextSampleLimit),
 		})
 		if len(evidence.FAQRelatedPages) >= qaEvidencePageLimit {
@@ -304,6 +328,9 @@ func isFAQRelatedPage(extract model.PageExtract) bool {
 	if hasFAQSchemaType(extract) {
 		return true
 	}
+	if len(extract.FAQPairs) > 0 || len(extract.QAEvidenceSnippets) > 0 {
+		return true
+	}
 	text := strings.Join([]string{
 		extract.URL,
 		extract.Title,
@@ -361,6 +388,13 @@ func containsAnyFold(text string, needles []string) bool {
 		}
 	}
 	return false
+}
+
+func firstFAQPairs(values []model.FAQPair, limit int) []model.FAQPair {
+	if len(values) <= limit {
+		return values
+	}
+	return values[:limit]
 }
 
 func mergeSemanticReport(input SemanticReportInput, id string, fallbackName string, item semanticReportItem) model.ReportItem {

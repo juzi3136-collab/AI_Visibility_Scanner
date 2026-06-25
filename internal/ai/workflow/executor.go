@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/url"
 	"time"
 
@@ -67,19 +68,18 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	scanCtx.Rendering = crawler.CompareRendering(ctx, e.Fetcher.Guard, &homepageURL, e.Fetcher.UserAgent)
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, checker.AnalyzeRendering(scanCtx.Rendering))
 
-	//正则 结构化
+	// 基于 HTML 解析器做页面结构化抽取。
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
-	//search 搜索收录条数（kimi web_search）和渲染能力分析
+	//search 搜索收录条数（kimi web_search）
 	llmClient, llmConfigured := e.newLLMClient()
-	crawlabilityReports = append(crawlabilityReports,
+	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability,
 		checker.AnalyzeSearchIndex(ctx, checker.SearchIndexInput{
 			Domain:              scanCtx.Domain,
 			WebSearch:           llmClient,
 			WebSearchConfigured: llmConfigured,
 		}),
 	)
-	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability, crawlabilityReports...)
 
 	//可读性分析：Schema、语义化 HTML、TDK 匹配度
 	tdkReport := checker.AnalyzeTDK(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
@@ -176,8 +176,8 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 		}
 		extracts = append(extracts, crawler.ExtractPage(page))
 	}
-	//log.Println("%#v\n", extracts)
-	//log.Println("%d", len(extracts))
+	log.Println("%#v\n", extracts)
+	log.Println("%d", len(extracts))
 	return extracts
 }
 

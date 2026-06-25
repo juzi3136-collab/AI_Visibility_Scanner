@@ -13,12 +13,17 @@ import (
 )
 
 type Executor struct {
-	Fetcher    *crawler.Fetcher
-	LLMAPIKey  string
-	LLMBaseURL string
-	LLMEnabled bool
-	LLMModel   string
-	LLMTimeout time.Duration
+	Fetcher          *crawler.Fetcher
+	LLMAPIKey        string
+	LLMBaseURL       string
+	LLMEnabled       bool
+	LLMModel         string
+	LLMTimeout       time.Duration
+	WebSearchAPIKey  string
+	WebSearchBaseURL string
+	WebSearchEnabled bool
+	WebSearchModel   string
+	WebSearchTimeout time.Duration
 }
 
 func NewExecutor() Executor {
@@ -71,12 +76,12 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）
-	llmClient, llmConfigured := e.newLLMClient()
+	webSearchClient, webSearchConfigured := e.newWebSearchClient()
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability,
 		checker.AnalyzeSearchIndex(ctx, checker.SearchIndexInput{
 			Domain:              scanCtx.Domain,
-			WebSearch:           llmClient,
-			WebSearchConfigured: llmConfigured,
+			WebSearch:           webSearchClient,
+			WebSearchConfigured: webSearchConfigured,
 		}),
 	)
 
@@ -210,4 +215,20 @@ func (e Executor) newLLMClient() (evaluator.Client, bool) {
 
 func (e Executor) llmConfigured() bool {
 	return e.LLMEnabled && e.LLMAPIKey != "" && e.LLMModel != "" && e.LLMBaseURL != ""
+}
+
+func (e Executor) newWebSearchClient() (evaluator.Client, bool) {
+	if !e.webSearchConfigured() {
+		return evaluator.Client{}, false
+	}
+	return evaluator.NewClient(evaluator.ClientOptions{
+		APIKey:  e.WebSearchAPIKey,
+		BaseURL: e.WebSearchBaseURL,
+		Model:   e.WebSearchModel,
+		Timeout: e.WebSearchTimeout,
+	}), true
+}
+
+func (e Executor) webSearchConfigured() bool {
+	return e.WebSearchEnabled && e.WebSearchAPIKey != "" && e.WebSearchModel != "" && e.WebSearchBaseURL != ""
 }

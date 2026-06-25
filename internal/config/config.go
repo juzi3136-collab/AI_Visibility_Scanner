@@ -3,44 +3,56 @@ package config
 import (
 	"AI_Visibility_Scanner/internal/ai/workflow"
 	"os"
-	"strconv"
 	"time"
 )
 
 type Config struct {
-	LLMAPIKey  string
-	LLMBaseURL string
-	LLMModel   string
-	LLMTimeout time.Duration
+	LLMAPIKey        string
+	LLMBaseURL       string
+	LLMModel         string
+	LLMTimeout       time.Duration
+	WebSearchAPIKey  string
+	WebSearchBaseURL string
+	WebSearchModel   string
+	WebSearchTimeout time.Duration
 }
 
 func Load() Config {
-	llmAPIKey := os.Getenv("KIMI_API_KEY")
+	webAearchAPIKey := os.Getenv("KIMI_API_KEY") //目前只适配了kimi_web_serch
+	webSearchBaseURL := "https://api.moonshot.cn/v1"
+	webSearchModel := "kimi-k2.6"
+	webSearchTimeout := 40 * time.Second
+	//llmAPIKey := os.Getenv("LLM_API_KEY")
+	//llmBaseURL := os.Getenv("LLM_BASE_URL")
+	//llmModel := os.Getenv("LLM_MODEL")
+	llmAPIKey := webAearchAPIKey
+	llmBaseURL := webSearchBaseURL
+	llmModel := webSearchModel
+	llmTimeout := 300 * time.Second
+
 	return Config{
-		LLMAPIKey:  llmAPIKey,
-		LLMBaseURL: "https://api.moonshot.cn/v1",
-		LLMModel:   "kimi-k2.6",
-		LLMTimeout: llmTimeout(),
+		LLMAPIKey:        llmAPIKey,
+		LLMBaseURL:       llmBaseURL,
+		LLMModel:         llmModel,
+		LLMTimeout:       llmTimeout,
+		WebSearchAPIKey:  webAearchAPIKey,
+		WebSearchBaseURL: webSearchBaseURL,
+		WebSearchModel:   webSearchModel,
+		WebSearchTimeout: webSearchTimeout,
 	}
 }
 
 func (c Config) WorkflowOptions() workflow.Options {
-	// 转换成 workflow 层只关心的运行选项。
 	return workflow.Options{
-		LLMAPIKey:  c.LLMAPIKey,
-		LLMBaseURL: c.LLMBaseURL,
-		LLMEnabled: true,
-		LLMModel:   c.LLMModel,
-		LLMTimeout: c.LLMTimeout,
+		LLMAPIKey:        c.LLMAPIKey,
+		LLMBaseURL:       c.LLMBaseURL,
+		LLMEnabled:       true,
+		LLMModel:         c.LLMModel,
+		LLMTimeout:       c.LLMTimeout,
+		WebSearchAPIKey:  c.WebSearchAPIKey,
+		WebSearchBaseURL: c.WebSearchBaseURL,
+		WebSearchEnabled: true,
+		WebSearchModel:   c.WebSearchModel,
+		WebSearchTimeout: c.WebSearchTimeout,
 	}
-}
-
-func llmTimeout() time.Duration {
-	seconds := 240
-	if raw := os.Getenv("LLM_TIMEOUT_SECONDS"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			seconds = parsed
-		}
-	}
-	return time.Duration(seconds) * time.Second
 }

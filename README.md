@@ -12,6 +12,18 @@ AI Visibility Scanner（AI 可见性扫描器）是一套面向企业官网、�
 
 本项目通过自动化扫描网站结构、内容和技术实现，评估网站被 AI 检索、理解和引用的能力，并输出针对性的优化建议。
 
+## 运行配置
+
+服务通过环境变量读取系统大脑 LLM 和 Kimi web_search 配置。LLM 是系统的大脑，负责语义复核与判断；Kimi web_search 只作为搜索能力使用，目前只适配 Kimi。
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `LLM_API_KEY` | 空 | 系统大脑 LLM API key，用于语义复核与判断 |
+| `LLM_BASE_URL` | `https://api.moonshot.cn/v1` | 系统大脑 LLM OpenAI-compatible endpoint |
+| `LLM_MODEL` | `kimi-k2.6` | 系统大脑 LLM 模型 |
+| `LLM_TIMEOUT_SECONDS` | `300` | 系统大脑 LLM 请求超时时间 |
+| `KIMI_API_KEY` | 空 | Kimi web_search API key，只用于搜索能力 |
+
 ## 项目目标
 
 本项目主要回答三个问题：
@@ -27,5 +39,3 @@ AI Visibility Scanner（AI 可见性扫描器）是一套面向企业官网、�
 ### 3. AI 是否愿意引用网站内容？
 
 评估网站内容质量、实体关联度和知识表达能力。
-
-

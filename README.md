@@ -17,7 +17,7 @@ AI Visibility Scanner（AI 可见性扫描器）是一套面向企业官网、�
 服务通过环境变量读取外部 API 配置。当前后端主体扫描能力可以在不配置系统大脑 LLM 的情况下运行；如果需要搜索引擎收录校验，则必须配置 Kimi web_search。
 
 ### 必须依赖
-kimi_web_search可以优化成免费的，但是缺点是搜索频率不能太高的searxng,具体实现是注册成tools供llm调用
+kimi_web_search可以优化成免费的，但是缺点是搜索频率不能太高的searxng,具体实现是docker部署一个，用本地暴露接口注册成tools供llm调用
 
 | 依赖 | 用途 | 配置 |
 | --- | --- | --- |

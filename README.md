@@ -18,11 +18,38 @@ AI Visibility Scanner（AI 可见性扫描器）是一套面向企业官网、�
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `LLM_API_KEY` | 空 | 系统大脑 LLM API key，用于语义复核与判断 |
-| `LLM_BASE_URL` | `https://api.moonshot.cn/v1` | 系统大脑 LLM OpenAI-compatible endpoint |
-| `LLM_MODEL` | `kimi-k2.6` | 系统大脑 LLM 模型 |
-| `LLM_TIMEOUT_SECONDS` | `300` | 系统大脑 LLM 请求超时时间 |
+| `AVS_LLM_API_KEY` | 空 | 系统大脑 LLM API key，用于语义复核与判断 |
+| `AVS_LLM_BASE_URL` | 空 | 系统大脑 LLM OpenAI-compatible endpoint |
+| `AVS_LLM_MODEL` | 空 | 系统大脑 LLM 模型 |
 | `KIMI_API_KEY` | 空 | Kimi web_search API key，只用于搜索能力 |
+
+## Docker 部署
+
+构建后端镜像：
+
+```bash
+docker build -t ai-visibility-scanner-backend .
+```
+
+运行后端服务：
+
+```bash
+docker run -d \
+  --name ai-visibility-scanner-backend \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -e AVS_LLM_API_KEY="$AVS_LLM_API_KEY" \
+  -e AVS_LLM_BASE_URL="$AVS_LLM_BASE_URL" \
+  -e AVS_LLM_MODEL="$AVS_LLM_MODEL" \
+  -e KIMI_API_KEY="$KIMI_API_KEY" \
+  ai-visibility-scanner-backend
+```
+
+健康检查：
+
+```bash
+curl http://localhost:8080/api/health
+```
 
 ## 项目目标
 

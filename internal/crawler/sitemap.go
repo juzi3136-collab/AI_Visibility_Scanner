@@ -46,16 +46,18 @@ func FetchSitemap(ctx context.Context, fetcher *Fetcher, site *url.URL, robots m
 
 		if page.StatusCode >= 200 && page.StatusCode < 300 && strings.TrimSpace(page.Body) != "" {
 			item.Exists = true
-			item.DiscoveredURLs = parseSitemapURLs(page.Body)
+			item.URLRecords = parseSitemapURLRecords(page.Body)
+			item.DiscoveredURLs = sitemapRecordURLs(item.URLRecords)
 			result.Exists = true
 			result.AccessibleCount++
-			for _, discoveredURL := range item.DiscoveredURLs {
-				discoveredURL = strings.TrimSpace(discoveredURL)
-				if discoveredURL == "" || seenURLs[discoveredURL] {
+			for _, record := range item.URLRecords {
+				record.URL = strings.TrimSpace(record.URL)
+				if record.URL == "" || seenURLs[record.URL] {
 					continue
 				}
-				seenURLs[discoveredURL] = true
-				result.DiscoveredURLs = append(result.DiscoveredURLs, discoveredURL)
+				seenURLs[record.URL] = true
+				result.DiscoveredURLs = append(result.DiscoveredURLs, record.URL)
+				result.URLRecords = append(result.URLRecords, record)
 			}
 		} else if item.Error == "" {
 			item.Error = "未找到 sitemap.xml 或 sitemap.xml 不可读"
@@ -108,7 +110,8 @@ func expandSitemapIndexes(ctx context.Context, fetcher *Fetcher, candidates []st
 // 2. sitemapindex：列出其他 sitemap 文件 URL。
 type sitemapURLSet struct {
 	URLs []struct {
-		Loc string `xml:"loc"`
+		Loc     string `xml:"loc"`
+		LastMod string `xml:"lastmod"`
 	} `xml:"url"`
 	Sitemaps []struct {
 		Loc string `xml:"loc"`
@@ -116,6 +119,7 @@ type sitemapURLSet struct {
 }
 
 type parsedSitemap struct {
+	PageRecords []model.SitemapURLRecord
 	PageURLs    []string
 	SitemapURLs []string
 }
@@ -124,18 +128,27 @@ func parseSitemapURLs(body string) []string {
 	return parseSitemap(body).PageURLs
 }
 
+func parseSitemapURLRecords(body string) []model.SitemapURLRecord {
+	return parseSitemap(body).PageRecords
+}
+
 func parseSitemap(body string) parsedSitemap {
 	var parsed sitemapURLSet
 	if err := xml.Unmarshal([]byte(body), &parsed); err != nil {
 		return parsedSitemap{}
 	}
 	result := parsedSitemap{
+		PageRecords: make([]model.SitemapURLRecord, 0, len(parsed.URLs)),
 		PageURLs:    make([]string, 0, len(parsed.URLs)),
 		SitemapURLs: make([]string, 0, len(parsed.Sitemaps)),
 	}
 
 	for _, item := range parsed.URLs {
 		if loc := strings.TrimSpace(item.Loc); loc != "" {
+			result.PageRecords = append(result.PageRecords, model.SitemapURLRecord{
+				URL:     loc,
+				LastMod: strings.TrimSpace(item.LastMod),
+			})
 			result.PageURLs = append(result.PageURLs, loc)
 		}
 	}
@@ -146,6 +159,16 @@ func parseSitemap(body string) parsedSitemap {
 		}
 	}
 	return result
+}
+
+func sitemapRecordURLs(records []model.SitemapURLRecord) []string {
+	urls := make([]string, 0, len(records))
+	for _, record := range records {
+		if rawURL := strings.TrimSpace(record.URL); rawURL != "" {
+			urls = append(urls, rawURL)
+		}
+	}
+	return urls
 }
 
 func uniqueStrings(values []string) []string {

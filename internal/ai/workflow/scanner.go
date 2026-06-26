@@ -18,6 +18,7 @@ type Options struct {
 	WebSearchEnabled bool          // 是否启用独立搜索能力
 	WebSearchModel   string        // Kimi web-search 模型名
 	WebSearchTimeout time.Duration // Kimi web-search 请求超时时间
+	FetchConcurrency int           // 页面抓取并发数
 }
 
 type Scanner struct {
@@ -38,6 +39,7 @@ func NewScanner(options Options) Scanner {
 	executor.WebSearchEnabled = options.WebSearchEnabled
 	executor.WebSearchModel = options.WebSearchModel
 	executor.WebSearchTimeout = options.WebSearchTimeout
+	executor.FetchConcurrency = options.FetchConcurrency
 
 	return Scanner{
 		Executor: executor,

@@ -54,5 +54,6 @@ func (c Config) WorkflowOptions() workflow.Options {
 		WebSearchEnabled: true,
 		WebSearchModel:   c.WebSearchModel,
 		WebSearchTimeout: c.WebSearchTimeout,
+		FetchConcurrency: 4,
 	}
 }

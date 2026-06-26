@@ -35,16 +35,23 @@ type SitemapResult struct {
 	TotalCount      int                 `json:"total_count"`               // robot中声明的sitemap
 	AccessibleCount int                 `json:"accessible_count"`          // 实际可访问的 sitemap 数量
 	DiscoveredURLs  []string            `json:"discovered_urls,omitempty"` // 所有可读 sitemap 中的 URL
+	URLRecords      []SitemapURLRecord  `json:"url_records,omitempty"`     // sitemap URL 和更新时间
 	Items           []SitemapItemResult `json:"items,omitempty"`           // 每个 sitemap 的抓取明细
 	Error           string              `json:"error,omitempty"`           // 汇总抓取错误
 }
 
+type SitemapURLRecord struct {
+	URL     string `json:"url"`
+	LastMod string `json:"lastmod,omitempty"`
+}
+
 type SitemapItemResult struct {
-	URL            string   `json:"url"`                       // sitemap URL
-	Exists         bool     `json:"exists"`                    // 当前 sitemap 是否可读
-	StatusCode     int      `json:"status_code,omitempty"`     // HTTP 状态码
-	DiscoveredURLs []string `json:"discovered_urls,omitempty"` // sitemap中解析出来真正共ai_crewler的知识URL
-	Error          string   `json:"error,omitempty"`           // 当前 sitemap 抓取错误
+	URL            string             `json:"url"`                       // sitemap URL
+	Exists         bool               `json:"exists"`                    // 当前 sitemap 是否可读
+	StatusCode     int                `json:"status_code,omitempty"`     // HTTP 状态码
+	DiscoveredURLs []string           `json:"discovered_urls,omitempty"` // sitemap中解析出来真正共ai_crewler的知识URL
+	URLRecords     []SitemapURLRecord `json:"url_records,omitempty"`     // 当前 sitemap 中解析出的 URL 和更新时间
+	Error          string             `json:"error,omitempty"`           // 当前 sitemap 抓取错误
 }
 
 type FAQPair struct {

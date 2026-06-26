@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sync"
 	"time"
 
 	"AI_Visibility_Scanner/internal/checker"
@@ -24,10 +25,16 @@ type Executor struct {
 	WebSearchEnabled bool
 	WebSearchModel   string
 	WebSearchTimeout time.Duration
+	FetchConcurrency int
 }
 
+const defaultFetchConcurrency = 4
+
 func NewExecutor() Executor {
-	return Executor{Fetcher: crawler.NewFetcher()}
+	return Executor{
+		Fetcher:          crawler.NewFetcher(),
+		FetchConcurrency: defaultFetchConcurrency,
+	}
 }
 
 func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error {
@@ -96,7 +103,7 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	cooccurrenceReport := checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
 	contentReports := []model.ReportItem{
 		cooccurrenceReport,
-		checker.AnalyzeContentHub(scanCtx.PageExtracts, scanCtx.DiscoveredURLs),
+		checker.AnalyzeContentHub(scanCtx.PageExtracts, scanCtx.Sitemap, scanCtx.DiscoveredURLs),
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
@@ -121,18 +128,55 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 }
 
 func (e Executor) fetchPages(ctx context.Context, urls []string) []model.FetchedPage {
-	// 顺序抓取页面，并把每个 URL 的抓取结果存起来供后续分析使用。
-	pages := make([]model.FetchedPage, 0, len(urls))
-	for _, raw := range urls {
-		parsed, err := url.Parse(raw)
-		if err != nil {
-			pages = append(pages, model.FetchedPage{URL: raw, Error: err.Error(), FetchedAt: time.Now()})
-			continue
-		}
-		page := e.Fetcher.Fetch(ctx, parsed) // Fetch 内部仍会做 SSRF 校验。
-		pages = append(pages, page)
+	// 受控并发抓取页面，并按输入 URL 顺序写回结果，避免后续报告顺序不稳定。
+	pages := make([]model.FetchedPage, len(urls))
+	if len(urls) == 0 {
+		return pages
 	}
+
+	workerCount := e.FetchConcurrency
+	if workerCount <= 0 {
+		workerCount = defaultFetchConcurrency
+	}
+	if workerCount > len(urls) {
+		workerCount = len(urls)
+	}
+
+	type fetchJob struct {
+		index int
+		raw   string
+	}
+
+	jobs := make(chan fetchJob)
+	var wg sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				pages[job.index] = e.fetchPage(ctx, job.raw)
+			}
+		}()
+	}
+
+	for index, raw := range urls {
+		select {
+		case <-ctx.Done():
+			pages[index] = model.FetchedPage{URL: raw, Error: ctx.Err().Error(), FetchedAt: time.Now()}
+		case jobs <- fetchJob{index: index, raw: raw}:
+		}
+	}
+	close(jobs)
+	wg.Wait()
 	return pages
+}
+
+func (e Executor) fetchPage(ctx context.Context, raw string) model.FetchedPage {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return model.FetchedPage{URL: raw, Error: err.Error(), FetchedAt: time.Now()}
+	}
+	return e.Fetcher.Fetch(ctx, parsed) // Fetch 内部仍会做 SSRF 校验。
 }
 
 func fetchedPageError(page model.FetchedPage) string {

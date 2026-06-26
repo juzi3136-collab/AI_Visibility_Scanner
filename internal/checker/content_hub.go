@@ -18,38 +18,30 @@ var contentHubPaths = map[string][]string{
 	"case_studies": {"/case-studies", "/customers", "/cases"},
 }
 
-func AnalyzeContentHub(extracts []model.PageExtract, sitemap model.SitemapResult, discoveredURLs []string) model.ReportItem {
-	detected := map[string][]string{}
+func AnalyzeContentHub(sitemap model.SitemapResult, discoveredURLs []string) model.ReportItem {
+	detected := []string{}
 	for _, rawURL := range discoveredURLs {
 		lower := strings.ToLower(rawURL)
-		for section, patterns := range contentHubPaths {
+		for _, patterns := range contentHubPaths {
 			for _, pattern := range patterns {
 				if strings.Contains(lower, pattern) {
-					detected[section] = append(detected[section], rawURL)
+					detected = append(detected, rawURL)
 					break
 				}
 			}
 		}
 	}
 
-	score := 35
-	result := "未检测到博客、文档、资源、帮助中心等语料中心入口。"
-	recommendation := "建设 /blog、/resources、/docs、/help 等内容模块，沉淀可被 AI 引用的主题内容。"
-	if len(detected) >= 2 {
-		score = 88
-		result = "检测到多个语料中心或内容模块入口。"
-		recommendation = "保持内容中心持续更新，并加强主题聚合与内链。"
-	} else if len(detected) == 1 {
-		score = 68
-		result = "检测到单一内容模块入口，但内容中心覆盖仍偏窄。"
-		recommendation = "扩展更多内容栏目，例如资源、帮助中心、案例或文档。"
-	}
-
 	freshness := analyzeContentHubFreshness(sitemap.URLRecords)
-	score = contentHubScore(score, freshness)
-	result = strings.TrimSpace(result + " " + freshness.Result)
-	if freshness.Recommendation != "" {
-		recommendation = strings.TrimSpace(recommendation + " " + freshness.Recommendation)
+	score := freshness.Score
+	result := freshness.Result
+	recommendation := freshness.Recommendation
+	if len(detected) > 0 {
+		result = strings.TrimSpace(result + " 已检测到常规语料中心入口。")
+		recommendation = strings.TrimSpace(recommendation + " 围绕用户问题、行业知识、产品指南和案例持续更新语料中心内容。")
+	} else {
+		result = strings.TrimSpace(result + " 未检测到常规语料中心入口。")
+		recommendation = strings.TrimSpace(recommendation + " 如站内已有语料中心，可在导航、首页链接或 sitemap 中保持稳定入口，便于爬虫发现。")
 	}
 
 	return model.ReportItem{
@@ -173,14 +165,4 @@ func isContentHubURL(rawURL string) bool {
 		}
 	}
 	return false
-}
-
-func contentHubScore(existenceScore int, freshness contentHubFreshness) int {
-	if existenceScore < 60 {
-		return existenceScore
-	}
-	if freshness.Score < existenceScore {
-		return freshness.Score
-	}
-	return existenceScore
 }

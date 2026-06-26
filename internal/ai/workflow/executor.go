@@ -103,11 +103,11 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	cooccurrenceReport := checker.AnalyzeBrandProductCooccurrence(scanCtx.PageExtracts, scanCtx.Input.CompanyName)
 	contentReports := []model.ReportItem{
 		cooccurrenceReport,
-		checker.AnalyzeContentHub(scanCtx.PageExtracts, scanCtx.Sitemap, scanCtx.DiscoveredURLs),
+		checker.AnalyzeContentHub(scanCtx.Sitemap, scanCtx.DiscoveredURLs),
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
-	//使用 LLM 复核语义类报告
+	//llm
 	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{cooccurrenceReport})
 	if err != nil {
 		return err

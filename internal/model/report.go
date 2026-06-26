@@ -47,7 +47,6 @@ func (r *Report) AppendGroup(name string, items ...ReportItem) {
 	}
 	for idx := range r.Report {
 		if r.Report[idx].Name == name {
-			// 同一组可能会被多次写入，例如先写基础报告，再写 LLM 更新后的报告。
 			upsertReportItems(&r.Report[idx].Diagnostics, items...)
 			return
 		}

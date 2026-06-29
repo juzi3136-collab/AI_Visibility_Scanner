@@ -15,16 +15,8 @@ import (
 
 type Executor struct {
 	Fetcher          *crawler.Fetcher
-	LLMAPIKey        string
-	LLMBaseURL       string
-	LLMEnabled       bool
-	LLMModel         string
-	LLMTimeout       time.Duration
-	WebSearchAPIKey  string
-	WebSearchBaseURL string
-	WebSearchEnabled bool
-	WebSearchModel   string
-	WebSearchTimeout time.Duration
+	SemanticLLM      SemanticLLMRunner
+	WebSearch        WebSearchRunner
 	FetchConcurrency int
 }
 
@@ -83,16 +75,15 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	scanCtx.PageExtracts = extractPages(scanCtx.FetchedPages)
 
 	//search 搜索收录条数（kimi web_search）
-	webSearchClient, webSearchConfigured := e.newWebSearchClient()
 	scanCtx.Report.AppendGroup(model.ReportGroupCrawlability,
 		checker.AnalyzeSearchIndex(ctx, checker.SearchIndexInput{
 			Domain:              scanCtx.Domain,
-			WebSearch:           webSearchClient,
-			WebSearchConfigured: webSearchConfigured,
+			WebSearch:           e.WebSearch,
+			WebSearchConfigured: e.WebSearch.Enabled(),
 		}),
 	)
 
-	//可读性分析：Schema、语义化 HTML。TDK 匹配度完全交给 LLM 语义判断。
+	//可读性分析：Schema、语义化 HTML。
 	readabilityReports := []model.ReportItem{
 		checker.AnalyzeSchemaOrg(scanCtx.PageExtracts),
 		checker.AnalyzeSemanticHTML(scanCtx.PageExtracts),
@@ -107,12 +98,11 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
-	//llm
+	// LLM 生成 TDK、QA，并更新品牌词与产品词共现报告项。
 	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{cooccurrenceReport})
 	if err != nil {
 		return err
 	}
-	//写回 LLM 更新后的报告项
 	for _, item := range updated {
 		switch item.ID {
 		case "tdk_alignment":
@@ -227,52 +217,19 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 }
 
 func (e Executor) evaluateSemanticReportsWithLLM(ctx context.Context, scanCtx *model.ScanContext, baseReports []model.ReportItem) ([]model.ReportItem, error) {
-	if !e.llmConfigured() {
+	if !e.SemanticLLM.Enabled() {
 		return nil, nil
 	}
 
-	client, _ := e.newLLMClient()
 	reports, err := evaluator.AnalyzeSemanticReportsWithLLM(ctx, evaluator.SemanticReportInput{
 		Domain:       scanCtx.Domain,
 		CompanyName:  scanCtx.Input.CompanyName,
 		BaseReports:  baseReports,
 		PageExtracts: scanCtx.PageExtracts,
-		LLM:          client,
+		LLM:          e.SemanticLLM,
 	})
 	if err != nil {
 		return nil, err
 	}
 	return reports, nil
-}
-
-func (e Executor) newLLMClient() (evaluator.Client, bool) {
-	if !e.llmConfigured() {
-		return evaluator.Client{}, false
-	}
-	return evaluator.NewClient(evaluator.ClientOptions{
-		APIKey:  e.LLMAPIKey,
-		BaseURL: e.LLMBaseURL,
-		Model:   e.LLMModel,
-		Timeout: e.LLMTimeout,
-	}), true
-}
-
-func (e Executor) llmConfigured() bool {
-	return e.LLMEnabled && e.LLMAPIKey != "" && e.LLMModel != "" && e.LLMBaseURL != ""
-}
-
-func (e Executor) newWebSearchClient() (evaluator.Client, bool) {
-	if !e.webSearchConfigured() {
-		return evaluator.Client{}, false
-	}
-	return evaluator.NewClient(evaluator.ClientOptions{
-		APIKey:  e.WebSearchAPIKey,
-		BaseURL: e.WebSearchBaseURL,
-		Model:   e.WebSearchModel,
-		Timeout: e.WebSearchTimeout,
-	}), true
-}
-
-func (e Executor) webSearchConfigured() bool {
-	return e.WebSearchEnabled && e.WebSearchAPIKey != "" && e.WebSearchModel != "" && e.WebSearchBaseURL != ""
 }

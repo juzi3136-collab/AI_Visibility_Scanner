@@ -29,16 +29,8 @@ type Scanner struct {
 func NewScanner(options Options) Scanner {
 	// 将外部配置注入执行器。
 	executor := NewExecutor()
-	executor.LLMAPIKey = options.LLMAPIKey
-	executor.LLMBaseURL = options.LLMBaseURL
-	executor.LLMEnabled = options.LLMEnabled
-	executor.LLMModel = options.LLMModel
-	executor.LLMTimeout = options.LLMTimeout
-	executor.WebSearchAPIKey = options.WebSearchAPIKey
-	executor.WebSearchBaseURL = options.WebSearchBaseURL
-	executor.WebSearchEnabled = options.WebSearchEnabled
-	executor.WebSearchModel = options.WebSearchModel
-	executor.WebSearchTimeout = options.WebSearchTimeout
+	executor.SemanticLLM = NewSemanticLLMRunner(options)
+	executor.WebSearch = NewWebSearchRunner(options)
 	executor.FetchConcurrency = options.FetchConcurrency
 
 	return Scanner{

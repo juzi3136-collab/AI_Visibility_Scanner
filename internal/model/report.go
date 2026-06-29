@@ -26,6 +26,7 @@ type ReportItem struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`
 	Score          int    `json:"score"`
+	Priority       string `json:"priority"`
 	Result         string `json:"result"`
 	Recommendation string `json:"recommendation,omitempty"`
 }
@@ -64,6 +65,7 @@ func upsertReportItems(items *[]ReportItem, nextItems ...ReportItem) {
 }
 
 func upsertReportItem(items *[]ReportItem, next ReportItem) {
+	next.Priority = ReportItemPriority(next.ID, next.Score)
 	// 如果已有相同 ID 的诊断项，就用新的结果覆盖旧的；否则追加到列表末尾
 	for idx := range *items {
 		if (*items)[idx].ID == next.ID {
@@ -72,4 +74,25 @@ func upsertReportItem(items *[]ReportItem, next ReportItem) {
 		}
 	}
 	*items = append(*items, next)
+}
+
+func ReportItemPriority(id string, score int) string {
+	switch {
+	case id == "ai_crawler_protocol" && score <= 50:
+		return "P0"
+	case id == "csr_ssr_detection" && score <= 50:
+		return "P0"
+	case id == "search_engine_indexing" && score <= 30:
+		return "P1"
+	case id == "schema_org_structured_data" && score <= 30:
+		return "P1"
+	case score <= 30:
+		return "P0"
+	case score <= 60:
+		return "P1"
+	case score <= 80:
+		return "P2"
+	default:
+		return "P3"
+	}
 }

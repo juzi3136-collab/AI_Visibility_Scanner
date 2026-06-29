@@ -98,8 +98,8 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 	}
 	scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, contentReports...)
 
-	// LLM 生成 TDK、QA，并更新品牌词与产品词共现报告项。
-	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, []model.ReportItem{cooccurrenceReport})
+	// LLM 生成 TDK、QA、品牌词与产品词共现，并统一补齐所有报告项的优化建议。
+	updated, err := e.evaluateSemanticReportsWithLLM(ctx, scanCtx, reportItems(scanCtx.Report))
 	if err != nil {
 		return err
 	}
@@ -111,6 +111,8 @@ func (e Executor) Execute(ctx context.Context, scanCtx *model.ScanContext) error
 			scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, item)
 		case "brand_product_cooccurrence":
 			scanCtx.Report.AppendGroup(model.ReportGroupContentQuality, item)
+		default:
+			scanCtx.Report.AppendGroup(reportGroupNameByItemID(scanCtx.Report, item.ID), item)
 		}
 	}
 
@@ -214,6 +216,31 @@ func extractPages(pages []model.FetchedPage) []model.PageExtract {
 		extracts = append(extracts, crawler.ExtractPage(page))
 	}
 	return extracts
+}
+
+func reportItems(report *model.Report) []model.ReportItem {
+	if report == nil {
+		return nil
+	}
+	var items []model.ReportItem
+	for _, group := range report.Report {
+		items = append(items, group.Diagnostics...)
+	}
+	return items
+}
+
+func reportGroupNameByItemID(report *model.Report, id string) string {
+	if report == nil {
+		return model.ReportGroupContentQuality
+	}
+	for _, group := range report.Report {
+		for _, item := range group.Diagnostics {
+			if item.ID == id {
+				return group.Name
+			}
+		}
+	}
+	return model.ReportGroupContentQuality
 }
 
 func (e Executor) evaluateSemanticReportsWithLLM(ctx context.Context, scanCtx *model.ScanContext, baseReports []model.ReportItem) ([]model.ReportItem, error) {

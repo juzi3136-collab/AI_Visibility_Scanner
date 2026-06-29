@@ -28,15 +28,23 @@ type SemanticReportInput struct {
 }
 
 type semanticReportResponse struct {
-	TDKAlignment             semanticReportItem `json:"tdk_alignment"`
-	QAFormatDensity          semanticReportItem `json:"qa_format_density"`
-	BrandProductCooccurrence semanticReportItem `json:"brand_product_cooccurrence"`
+	TDKAlignment             semanticReportItem                   `json:"tdk_alignment"`
+	QAFormatDensity          semanticReportItem                   `json:"qa_format_density"`
+	BrandProductCooccurrence semanticReportItem                   `json:"brand_product_cooccurrence"`
+	RecommendationUpdates    []semanticReportRecommendationUpdate `json:"recommendation_updates"`
 }
 
 type semanticReportItem struct {
-	Score          int    `json:"score"`
-	Result         string `json:"result"`
-	Recommendation string `json:"recommendation"`
+	Score                 int    `json:"score"`
+	Result                string `json:"result"`
+	Recommendation        string `json:"recommendation"`
+	RecommendationSummary string `json:"recommendation_summary"`
+}
+
+type semanticReportRecommendationUpdate struct {
+	ID                    string `json:"id"`
+	Recommendation        string `json:"recommendation"`
+	RecommendationSummary string `json:"recommendation_summary"`
 }
 
 type semanticPayloadData struct {
@@ -135,11 +143,13 @@ func AnalyzeSemanticReportsWithLLM(ctx context.Context, input SemanticReportInpu
 		return nil, err
 	}
 
-	return []model.ReportItem{
+	reports := []model.ReportItem{
 		mergeSemanticReport(input, "tdk_alignment", "TDK 匹配度", parsed.TDKAlignment),
 		mergeSemanticReport(input, "qa_format_density", "QA 格式密度", parsed.QAFormatDensity),
 		mergeSemanticReport(input, "brand_product_cooccurrence", "品牌词与产品词共现率", parsed.BrandProductCooccurrence),
-	}, nil
+	}
+	reports = append(reports, mergeRecommendationUpdates(input.BaseReports, parsed.RecommendationUpdates)...)
+	return reports, nil
 }
 
 func validateSemanticItem(id string, item semanticReportItem) error {
@@ -149,11 +159,17 @@ func validateSemanticItem(id string, item semanticReportItem) error {
 	if strings.TrimSpace(item.Result) == "" {
 		return fmt.Errorf("LLM 未返回 %s.result", id)
 	}
+	if strings.TrimSpace(item.Recommendation) == "" {
+		return fmt.Errorf("LLM 未返回 %s.recommendation", id)
+	}
+	if strings.TrimSpace(item.RecommendationSummary) == "" {
+		return fmt.Errorf("LLM 未返回 %s.recommendation_summary", id)
+	}
 	return nil
 }
 
 func semanticSystemPrompt() string {
-	return `你是一个网站 AI 可见性语义报告助手。你只判断三个需要语义理解的报告项：TDK匹配度、QA格式密度、品牌词与产品词共现率。只能使用用户提供的 structured_results，不允许编造外部事实。必须输出严格 JSON object，不要输出 Markdown。`
+	return `你是一个网站 AI 可见性语义报告助手。你需要判断三个需要语义理解的报告项：TDK匹配度、QA格式密度、品牌词与产品词共现率；同时基于已有 base_reports 为所有检测项生成优化建议和一句话优化建议摘要。只能使用用户提供的 structured_results，不允许编造外部事实。必须输出严格 JSON object，不要输出 Markdown。`
 }
 
 func semanticUserPrompt(payloadJSON string) string {
@@ -162,12 +178,18 @@ func semanticUserPrompt(payloadJSON string) string {
 1. tdk_alignment：判断首页 title、description、keywords 是否符合公司/品牌定位，是否能让 AI 正确理解网站主体。
 2. qa_format_density：判断页面是否存在真实 FAQ/问答内容，问题与答案是否成对出现，是否覆盖用户常见搜索问题，FAQPage Schema 是否与可见问答内容一致。
 3. brand_product_cooccurrence：抽取品牌词和产品/服务词，判断它们是否在正文中形成清晰实体绑定。
+4. recommendation_updates：遍历 structured_results.base_reports 中已有的每个检测项，按原 id 返回 recommendation 和 recommendation_summary。
 
 要求：
 - score 必须是 0 到 100 的整数。
-- result 和 recommendation 使用中文。
+- result、recommendation 和 recommendation_summary 使用中文。
 - 只能基于 structured_results 中能看到的信息判断。
 - 如果证据不足，不要强行给高分。
+- recommendation_updates 只为 base_reports 中已有检测项生成建议，不新增检测项。
+- recommendation_updates 中每个 id 必须和 base_reports 中的 id 完全一致。
+- recommendation 应是完整优化建议，recommendation_summary 应是该建议的一句话短摘要。
+- recommendation_summary 不超过 80 个中文字符，不要提及 P0、P1、P2、P3 或“优先级”。
+- 对已有本地规则报告项，应根据其 result 和原 recommendation 浓缩、改写建议，不要改变检测结论。
 - QA 判断不能只凭 URL 或单个 FAQ 关键词给高分；但如果页面标题/栏目标题明确命中 FAQ、常见问题、问答等意图，并且 qa_evidence.faq_pair_count 或 visible_faq_pair_count 显示已检测到较多成对问答，应认可为较强 QA 结构，分数应偏高。
 - QA 判断优先依据 qa_evidence.faq_pair_count、visible_faq_pair_count、faq_pairs 和 qa_evidence_snippets；当 faq_pair_count 数量较多且 visible_faq_pair_count 占比较高时，即使部分问答只来自结构化数据，也不要因此大幅扣分。
 - 如果检测到 FAQ 标题和多组问答对，result 应重点肯定“已形成 FAQ/问答内容基础”和“问答覆盖数量”；只有当问答数量很少或完全缺少成对问答时，才强调 QA 证据不足。
@@ -180,18 +202,28 @@ func semanticUserPrompt(payloadJSON string) string {
   "tdk_alignment": {
     "score": 0,
     "result": "诊断结果",
-    "recommendation": "优化建议"
+    "recommendation": "完整优化建议",
+    "recommendation_summary": "一句话优化建议摘要"
   },
   "qa_format_density": {
     "score": 0,
     "result": "诊断结果",
-    "recommendation": "优化建议"
+    "recommendation": "完整优化建议",
+    "recommendation_summary": "一句话优化建议摘要"
   },
   "brand_product_cooccurrence": {
     "score": 0,
     "result": "诊断结果",
-    "recommendation": "优化建议"
-  }
+    "recommendation": "完整优化建议",
+    "recommendation_summary": "一句话优化建议摘要"
+  },
+  "recommendation_updates": [
+    {
+      "id": "base_reports 中已有检测项 id",
+      "recommendation": "完整优化建议",
+      "recommendation_summary": "一句话优化建议摘要"
+    }
+  ]
 }
 
 structured_results:
@@ -409,12 +441,63 @@ func mergeSemanticReport(input SemanticReportInput, id string, fallbackName stri
 		recommendation = base.Recommendation
 	}
 	return model.ReportItem{
-		ID:             id,
-		Name:           name,
-		Score:          clampScore(item.Score),
-		Result:         strings.TrimSpace(item.Result),
-		Recommendation: recommendation,
+		ID:                    id,
+		Name:                  name,
+		Score:                 clampScore(item.Score),
+		Result:                strings.TrimSpace(item.Result),
+		Recommendation:        recommendation,
+		RecommendationSummary: truncateRunes(strings.TrimSpace(item.RecommendationSummary), 80),
 	}
+}
+
+func mergeRecommendationUpdates(baseReports []model.ReportItem, updates []semanticReportRecommendationUpdate) []model.ReportItem {
+	semanticIDs := map[string]bool{
+		"tdk_alignment":              true,
+		"qa_format_density":          true,
+		"brand_product_cooccurrence": true,
+	}
+	baseByID := map[string]model.ReportItem{}
+	for _, report := range baseReports {
+		baseByID[report.ID] = report
+	}
+
+	reports := make([]model.ReportItem, 0, len(updates))
+	seen := map[string]bool{}
+	for _, update := range updates {
+		id := strings.TrimSpace(update.ID)
+		if id == "" || seen[id] || semanticIDs[id] {
+			continue
+		}
+		base, ok := baseByID[id]
+		if !ok {
+			continue
+		}
+		recommendation := strings.TrimSpace(update.Recommendation)
+		if recommendation == "" {
+			recommendation = base.Recommendation
+		}
+		reports = append(reports, model.ReportItem{
+			ID:                    base.ID,
+			Name:                  base.Name,
+			Score:                 base.Score,
+			Result:                base.Result,
+			Recommendation:        recommendation,
+			RecommendationSummary: truncateRunes(strings.TrimSpace(update.RecommendationSummary), 80),
+		})
+		seen[id] = true
+	}
+	return reports
+}
+
+func truncateRunes(value string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit])
 }
 
 func reportByID(reports []model.ReportItem, id string) model.ReportItem {

@@ -12,6 +12,7 @@
 - 前端可以提交扫描参数。
 - 后端可以返回 `report` 数据。
 - 每个检测项 `diagnostics` 中包含 `priority` 字段。
+- 每个检测项 `diagnostics` 中可包含 `recommendation_summary` 字段，用于展示一句话优化建议摘要。
 - 前端可以展示检测项优先级标签，例如 `P0`、`P1`、`P2`、`P3`。
 
 ## 2. 本地启动
@@ -88,6 +89,7 @@ AVS_LLM_MODEL=
 - 不配置 `AVS_LLM_API_KEY` 时，LLM 语义复核会跳过。
 - 不配置 `KIMI_API_KEY` 时，搜索引擎收录校验会跳过或返回未配置提示。
 - 主体扫描流程仍可在不配置 LLM 的情况下运行。
+- 项目语义 LLM 与 Kimi web-search 是两条独立链路：`AVS_LLM_*` 用于 TDK、QA、品牌产品共现和建议生成；`KIMI_API_KEY` 只用于搜索收录校验。
 
 ## 4. API 约定
 
@@ -182,6 +184,7 @@ curl -X POST http://localhost:8080/api/scan \
               "name": "AI 专属爬虫协议监测",
               "score": 50,
               "priority": "P0",
+              "recommendation_summary": "确保 robots.txt 声明 sitemap，并让 sitemap.xml 返回 200。",
               "result": "检测结果说明",
               "recommendation": "优化建议"
             }
@@ -240,7 +243,63 @@ curl -X POST http://localhost:8080/api/scan \
 
 前端不需要重新计算优先级，只需要读取后端返回的 `item.priority` 并展示。
 
-## 6. 前端数据适配
+## 6. recommendation_summary 字段约定
+
+`recommendation_summary` 是每个检测项上的一句话优化建议摘要。
+
+字段位置：
+
+```json
+{
+  "id": "schema_org_structured_data",
+  "priority": "P1",
+  "recommendation_summary": "补充核心 JSON-LD 结构化数据。",
+  "result": "检测结果说明",
+  "recommendation": "完整优化建议"
+}
+```
+
+生成规则：
+
+- 该字段不在报告顶层，而是在每个 `diagnostics` 小报告项里。
+- 后端先生成规则检测项，再调用一次项目语义 LLM。
+- 这一次项目语义 LLM 会同时生成 TDK、QA、品牌产品共现结果，并统一为已有检测项写回 `recommendation` 和 `recommendation_summary`。
+- `recommendation_summary` 是对同一检测项 `recommendation` 的浓缩提炼，不涉及 `P0/P1/P2/P3` 或“优先级”。
+- 如果未配置 `AVS_LLM_*`，语义 LLM 跳过，部分检测项可能没有 `recommendation_summary`。
+
+前端展示建议：
+
+- 卡片列表、摘要区域优先展示 `recommendation_summary`。
+- 详情展开、完整报告展示 `recommendation`。
+- 如果 `recommendation_summary` 为空，可以 fallback 到 `recommendation` 或不展示摘要行。
+
+## 7. 当前后端扫描流程
+
+当前同步扫描流程：
+
+```text
+1. 标准化 URL 并做 SSRF 防护
+2. 抓取 robots.txt 和 sitemap
+3. 抓取首页和发现页面
+4. 执行 CSR/SSR 渲染对比
+5. 抽取页面结构化信息
+6. 使用 WebSearchRunner 做搜索收录校验
+7. 生成本地规则检测项
+8. 使用 SemanticLLMRunner 做一次语义复核
+9. 同一次语义 LLM 调用写回所有检测项的 recommendation 和 recommendation_summary
+10. 返回报告给前端
+```
+
+LLM 边界：
+
+| 链路 | 配置 | 用途 |
+| --- | --- | --- |
+| `SemanticLLMRunner` | `AVS_LLM_API_KEY`、`AVS_LLM_BASE_URL`、`AVS_LLM_MODEL` | TDK、QA、品牌产品共现、检测项建议生成 |
+| `WebSearchRunner` | `KIMI_API_KEY` | Kimi web-search 搜索收录校验 |
+
+两条链路分开初始化、分开调用，前端只看最终报告字段。
+
+## 8. 前端数据适配
 
 前端从接口响应中读取：
 
@@ -257,6 +316,7 @@ const diagnostics = groups.flatMap((group) =>
     title: item.name || item.title || item.id,
     description: item.result || item.description || "暂无说明。",
     recommendation: item.recommendation || "",
+    recommendationSummary: item.recommendation_summary || "",
     score: item.score,
     priority: item.priority || "",
     category: group.name || "诊断项"
@@ -270,19 +330,21 @@ const diagnostics = groups.flatMap((group) =>
 - `report.report` 是数组。
 - 每个 `group.diagnostics` 是数组。
 - 每个诊断项包含 `id`、`name`、`score`、`priority`、`result`。
+- 配置 `AVS_LLM_*` 且语义复核成功时，检测项可包含 `recommendation` 和 `recommendation_summary`。
 - 前端诊断卡片头部显示了 `priority` 标签。
 
-## 7. 联调检查清单
+## 9. 联调检查清单
 
-### 7.1 后端检查
+### 9.1 后端检查
 
 1. 后端服务已启动。
 2. `curl http://localhost:8080/api/health` 返回 `status: ok`。
 3. `curl -X POST http://localhost:8080/api/scan` 可以返回 `data.report`。
 4. 返回的每个 `diagnostics` 项包含 `priority`。
-5. 控制台或日志中没有 panic。
+5. 配置 `AVS_LLM_*` 后，语义 LLM 相关检测项和已有检测项可返回 `recommendation_summary`。
+6. 控制台或日志中没有 panic。
 
-### 7.2 前端检查
+### 9.2 前端检查
 
 1. 浏览器可以打开 `Frontend/index.html`。
 2. API Base URL 为 `http://localhost:8080/api`。
@@ -291,11 +353,12 @@ const diagnostics = groups.flatMap((group) =>
 5. 扫描中按钮进入 loading 状态。
 6. 扫描完成后报告标题、综合分、风险项、诊断项正常展示。
 7. 每个诊断项卡片显示 `P0/P1/P2/P3` 标签。
-8. 如果接口失败，页面显示错误信息。
+8. 如果检测项返回 `recommendation_summary`，前端可以展示一句话建议摘要。
+9. 如果接口失败，页面显示错误信息。
 
-## 8. 推荐联调用例
+## 10. 推荐联调用例
 
-### 8.1 基础连通性
+### 10.1 基础连通性
 
 使用一个可访问的网站：
 
@@ -312,8 +375,9 @@ const diagnostics = groups.flatMap((group) =>
 - 后端返回 200。
 - 前端可以渲染报告。
 - 检测项包含优先级标签。
+- 配置 `AVS_LLM_*` 时，检测项可能包含 `recommendation_summary`。
 
-### 8.2 参数校验
+### 10.2 参数校验
 
 请求体：
 
@@ -330,7 +394,7 @@ const diagnostics = groups.flatMap((group) =>
 - 后端返回 400。
 - 前端展示错误信息。
 
-### 8.3 不配置 LLM
+### 10.3 不配置 LLM
 
 `.env` 中不配置：
 
@@ -342,9 +406,10 @@ AVS_LLM_API_KEY=
 
 - 后端主体扫描仍可运行。
 - LLM 相关语义复核可能跳过或使用基础检测结果。
+- 部分检测项可能没有 `recommendation_summary`。
 - 前端不应因为 LLM 未启用而报错。
 
-### 8.4 不配置 Kimi
+### 10.4 不配置 Kimi
 
 `.env` 中不配置：
 
@@ -358,9 +423,9 @@ KIMI_API_KEY=
 - 报告仍然可以展示。
 - 前端不应因为搜索校验跳过而报错。
 
-## 9. 常见问题排查
+## 11. 常见问题排查
 
-### 9.1 前端显示 API 未连接
+### 11.1 前端显示 API 未连接
 
 检查：
 
@@ -380,7 +445,7 @@ curl http://localhost:8080/api/health
 - 检查浏览器控制台是否有跨域错误。
 - 当前后端已启用 CORS 中间件，正常情况下不应出现跨域阻断。
 
-### 9.2 扫描接口返回首页不可读
+### 11.2 扫描接口返回首页不可读
 
 可能原因：
 
@@ -397,7 +462,7 @@ curl -I https://目标域名
 
 确认目标站点本地可访问后再重新扫描。
 
-### 9.3 渲染检测失败
+### 11.3 渲染检测失败
 
 可能原因：
 
@@ -411,7 +476,7 @@ curl -I https://目标域名
 - `csr_ssr_detection` 可能返回较低分或失败说明。
 - 报告仍应正常展示。
 
-### 9.4 前端没有显示 priority
+### 11.4 前端没有显示 priority
 
 检查后端返回数据：
 
@@ -438,7 +503,57 @@ curl -X POST http://localhost:8080/api/scan \
 - 确认后端代码已重新编译或重启。
 - 使用 `./start.sh` 后，如果旧进程仍在运行，需要先停止旧 PID 后再启动。
 
-## 10. 停止后端
+### 11.5 前端没有显示 recommendation_summary
+
+先确认是否配置了项目语义 LLM：
+
+```bash
+AVS_LLM_API_KEY=
+AVS_LLM_BASE_URL=
+AVS_LLM_MODEL=
+```
+
+再检查接口响应中是否有：
+
+```json
+"recommendation_summary": "一句话优化建议摘要"
+```
+
+如果后端没有：
+
+- 可能是 `AVS_LLM_*` 未配置。
+- 可能是语义 LLM 请求失败。
+- 可能是 LLM 返回 JSON 不符合后端 schema。
+- 查看 `logs/ai-visibility-scanner.log` 排查。
+
+如果后端有、前端没有：
+
+- 检查前端 normalize 逻辑是否读取 `item.recommendation_summary`。
+- 检查浏览器是否缓存了旧版前端文件。
+
+### 11.6 扫描速度慢
+
+当前最耗时的步骤通常是：
+
+```text
+Chromium CSR/SSR 渲染对比
+Kimi web-search 搜索收录校验
+SemanticLLMRunner 语义复核
+多页面抓取
+```
+
+联调时可以临时降低 `max_pages`：
+
+```json
+{
+  "website_url": "https://example.com",
+  "max_pages": 3
+}
+```
+
+如果没有配置 `KIMI_API_KEY`，搜索收录校验会跳过，速度会更快。后续如需进一步提速，建议增加 `scan_mode` 或开关参数，将 web-search、渲染对比、语义 LLM 做成可选能力。
+
+## 12. 停止后端
 
 如果使用 `./start.sh` 后台启动，可以执行：
 
@@ -453,7 +568,7 @@ rm -f tmp/ai-visibility-scanner.pid
 ./start.sh
 ```
 
-## 11. 联调完成标准
+## 13. 联调完成标准
 
 满足以下条件即可认为本轮前后端联调通过：
 
@@ -461,5 +576,6 @@ rm -f tmp/ai-visibility-scanner.pid
 - 扫描接口正常返回结构化报告。
 - 前端可以完成一次扫描并渲染报告。
 - 所有诊断项展示优先级。
+- 前端可展示检测项级别的 `recommendation_summary`。
 - 多个同级优先级可以同时展示。
 - 接口错误时前端能给出明确错误提示。

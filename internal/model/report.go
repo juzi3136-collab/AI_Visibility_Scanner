@@ -23,12 +23,13 @@ type ReportGroup struct {
 }
 
 type ReportItem struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Score          int    `json:"score"`
-	Priority       string `json:"priority"`
-	Result         string `json:"result"`
-	Recommendation string `json:"recommendation,omitempty"`
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`
+	Score                 int    `json:"score"`
+	Priority              string `json:"priority"`
+	RecommendationSummary string `json:"recommendation_summary,omitempty"`
+	Result                string `json:"result"`
+	Recommendation        string `json:"recommendation,omitempty"`
 }
 
 func NewReport(ctx *ScanContext) *Report {

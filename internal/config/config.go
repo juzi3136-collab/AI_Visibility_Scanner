@@ -22,12 +22,12 @@ func Load() Config {
 	webSearchBaseURL := "https://api.moonshot.cn/v1"
 	webSearchModel := "kimi-k2.6"
 	webSearchTimeout := 40 * time.Second
-	//llmAPIKey := os.Getenv("AVS_LLM_API_KEY")
-	//llmBaseURL := os.Getenv("AVS_LLM_BASE_URL")
-	//llmModel := os.Getenv("AVS_LLM_MODEL")
-	llmAPIKey := webAearchAPIKey
-	llmBaseURL := webSearchBaseURL
-	llmModel := webSearchModel
+	llmAPIKey := os.Getenv("AVS_LLM_API_KEY")
+	llmBaseURL := os.Getenv("AVS_LLM_BASE_URL")
+	llmModel := os.Getenv("AVS_LLM_MODEL")
+	//llmAPIKey := webAearchAPIKey
+	//llmBaseURL := webSearchBaseURL
+	//llmModel := webSearchModel
 	llmTimeout := 300 * time.Second
 
 	return Config{

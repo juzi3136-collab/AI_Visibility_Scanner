@@ -1,78 +1,168 @@
 # AI Visibility Scanner
 
-## 项目简介
+AI Visibility Scanner 是一个使用 Go 开发的网站 AI 可见性诊断服务。它从可抓取性、页面结构、内容质量和品牌实体关联等维度分析网站，帮助判断网站是否容易被 AI 搜索引擎发现、理解和引用。
 
-AI Visibility Scanner（AI 可见性扫描器）是一套面向企业官网、品牌官网、产品站和内容站的 AI 可见性诊断系统。
+## 主要能力
 
-随着 ChatGPT、Claude、Gemini、Perplexity、Qwen 等 AI 搜索产品逐渐成为新的流量入口，网站除了传统 SEO（搜索引擎优化）之外，还需要关注：
+- 检查 `robots.txt`、Sitemap 和 AI 爬虫访问策略
+- 抓取并分析首页及站内页面，默认最多扫描 10 个页面
+- 检查语义化 HTML、Schema.org 结构化数据和内容组织方式
+- 对比启用与禁用 JavaScript 时的页面内容，识别客户端渲染风险
+- 检查搜索引擎收录情况
+- 使用兼容 OpenAI API 的模型复核标题、描述、问答内容和品牌实体相关性
+- 输出按类别组织、包含评分、优先级和优化建议的 JSON 报告
 
-* AI Search Optimization（AISO）
-* Generative Engine Optimization（GEO）
-* AI Discoverability（AI 可发现性）
+## 技术栈
 
-本项目通过自动化扫描网站结构、内容和技术实现，评估网站被 AI 检索、理解和引用的能力，并输出针对性的优化建议。
+- Go 1.26
+- Gin
+- chromedp / Chromium
+- OpenAI-compatible API
+- Kimi Web Search
 
-## 外部依赖与运行配置
+## 快速开始
 
-服务通过环境变量读取外部 API 配置。当前后端主体扫描能力可以在不配置系统大脑 LLM 的情况下运行；如果需要搜索引擎收录校验，则必须配置 Kimi web_search。
+### 环境要求
 
-### 必须依赖
-kimi_web_search可以优化成免费的，但是缺点是搜索频率不能太高的searxng,具体实现是docker部署一个，用本地暴露接口注册成tools供llm调用
+- Go 1.26 或更高版本
+- Chrome 或 Chromium（用于页面渲染检查）
 
-| 依赖 | 用途 | 配置 |
-| --- | --- | --- |
-| Go | 编译和启动后端服务 | 见 `go.mod` 中的 Go 版本 |
-| Chromium / Chrome | 用于页面渲染对比检查 | 由 `chromedp` 调用本机浏览器能力 |
-| Kimi API Key | Kimi web_search，用于 `site:domain` 收录校验 | `KIMI_API_KEY` |
-
-### 可选依赖
-
-| 依赖 | 用途 | 配置 |
-| --- | --- | --- |
-| OpenAI-compatible LLM | 系统大脑 LLM，用于 TDK、QA、品牌产品共现等语义复核 | `AVS_LLM_API_KEY`、`AVS_LLM_BASE_URL`、`AVS_LLM_MODEL` |
-
-### 环境变量
-在项目根目录创建配置 `.env` 文件，`start.sh` 会自动读取：
-
-| 环境变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `KIMI_API_KEY` | 空 | Kimi web_search API key，用于传统搜索引擎收录校验。目前 web_search 只适配 Kimi |
-| `AVS_LLM_API_KEY` | 空 | 系统大脑 LLM API key，用于语义复核与判断。不配置时会跳过 LLM 语义复核 |
-| `AVS_LLM_BASE_URL` | 空 | 系统大脑 LLM OpenAI-compatible endpoint |
-| `AVS_LLM_MODEL` | 空 | 系统大脑 LLM 模型 |
-
-## 启动方式
-项目根目录提供了 `start.sh`，会自动读取 `.env`、编译后端二进制，并用 `nohup` 在后台启动服务。
+克隆项目：
 
 ```bash
+git clone https://github.com/juzi3136-collab/AI_Visibility_Scanner.git
+cd AI_Visibility_Scanner
+```
+
+在项目根目录创建 `.env`：
+
+```dotenv
+# 搜索引擎收录检查
+KIMI_API_KEY=your_kimi_api_key
+
+# 可选：语义分析模型，需兼容 OpenAI API
+AVS_LLM_API_KEY=your_llm_api_key
+AVS_LLM_BASE_URL=https://your-api.example.com/v1
+AVS_LLM_MODEL=your-model-name
+```
+
+`.env` 已加入 `.gitignore`，请勿将真实密钥提交到仓库。
+
+使用启动脚本编译并在后台运行：
+
+```bash
+chmod +x start.sh
 ./start.sh
 ```
-启动后：
-* 后端监听：`http://localhost:8080`
-* 检查接口: `/api/sacn`
-* 日志文件：`logs/ai-visibility-scanner.log`
-* PID 文件：`tmp/ai-visibility-scanner.pid`
 
+也可以直接启动：
 
-```
+```bash
+go run ./main.go
 ```
 
-## Docker 状态
+服务默认监听 `http://localhost:8080`。
 
-Docker 部署目前不可用，请不要使用 Dockerfile 作为生产或本地启动方式。当前推荐使用 `./start.sh` 或 `go run ./main.go` 启动后端。
+## Docker 运行
 
-## 项目目标
+构建并启动容器：
 
-本项目主要回答三个问题：
+```bash
+docker build -t ai-visibility-scanner .
+docker run --rm -p 8080:8080 \
+  -e KIMI_API_KEY="$KIMI_API_KEY" \
+  -e AVS_LLM_API_KEY="$AVS_LLM_API_KEY" \
+  -e AVS_LLM_BASE_URL="$AVS_LLM_BASE_URL" \
+  -e AVS_LLM_MODEL="$AVS_LLM_MODEL" \
+  ai-visibility-scanner
+```
 
-### 1. AI 能否抓取到网站？
+镜像中已安装 Chromium 和中文字体，可直接执行页面渲染检查。
 
-评估网站是否允许 AI 和搜索引擎访问。
+## API
 
-### 2. AI 能否理解网站？
+### 健康检查
 
-评估网站结构是否足够清晰，是否能够被 AI 正确理解。
+```bash
+curl http://localhost:8080/api/health
+```
 
-### 3. AI 是否愿意引用网站内容？
+响应示例：
 
-评估网站内容质量、实体关联度和知识表达能力。
+```json
+{
+  "message": "200",
+  "data": {
+    "status": "ok"
+  }
+}
+```
+
+### 扫描网站
+
+```bash
+curl -X POST http://localhost:8080/api/scan \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "website_url": "https://example.com",
+    "company_name": "Example",
+    "max_pages": 10
+  }'
+```
+
+请求参数：
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `website_url` | 是 | 要扫描的网站地址，建议包含 `https://` |
+| `company_name` | 否 | 公司或品牌名称，用于实体相关性分析 |
+| `max_pages` | 否 | 最多抓取的页面数；不传或小于等于 0 时默认为 10 |
+
+成功响应中的 `data.report` 包含完整扫描报告。每项诊断结果包括评分、优先级、检查结果和优化建议。
+
+## 配置说明
+
+| 环境变量 | 是否必填 | 用途 |
+| --- | --- | --- |
+| `KIMI_API_KEY` | 按需 | 调用 Kimi Web Search 检查搜索引擎收录情况 |
+| `AVS_LLM_API_KEY` | 按需 | 调用语义分析模型 |
+| `AVS_LLM_BASE_URL` | 按需 | OpenAI-compatible API 地址 |
+| `AVS_LLM_MODEL` | 按需 | 语义分析模型名称 |
+
+未配置相应 API 时，依赖该 API 的检查可能被跳过或返回不可用结果；网站抓取和本地规则检查仍可执行。
+
+## 项目结构
+
+```text
+.
+├── api/                    # API 请求与响应模型
+├── internal/
+│   ├── ai/workflow/        # 扫描工作流与外部模型调用
+│   ├── checker/            # 各类可见性检查器
+│   ├── config/             # 环境配置
+│   ├── controller/         # HTTP 路由与控制器
+│   ├── crawler/            # 页面发现、抓取和内容提取
+│   ├── evaluator/          # 语义诊断与报告生成
+│   └── model/              # 领域模型
+├── utility/middleware/     # HTTP 中间件
+├── Dockerfile
+├── main.go
+└── start.sh
+```
+
+## 本地验证
+
+```bash
+go test ./...
+go build ./...
+```
+
+## 注意事项
+
+- 请仅扫描你有权访问和测试的网站，并遵守目标网站的服务条款及抓取策略。
+- 扫描时间取决于页面数量、目标站点响应速度和外部 API 响应速度。
+- `start.sh` 会在 `bin/`、`logs/` 和 `tmp/` 中生成本地运行文件，这些目录不会提交到 Git。
+
+## License
+
+本项目暂未声明开源许可证。除非仓库所有者另行授权，否则默认保留所有权利。
